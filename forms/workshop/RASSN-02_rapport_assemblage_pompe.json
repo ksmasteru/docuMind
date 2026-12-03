@@ -90,28 +90,6 @@
       }
     },
     {
-      "labelFr": "Pompe assemblée : Photos",
-      "labelAr": null,
-      "critical": false,
-      "answerType": "IMAGE",
-      "options": {
-        "photoComments": true
-      }
-    },
-    {
-      "labelFr": "Pompe assemblée : Commentaires",
-      "labelAr": null,
-      "critical": false,
-      "answerType": "MULTI_CHOICE",
-      "options": {
-        "choices": [
-          "Rotation normale de l'arbre",
-          "Conformité validée"
-        ],
-        "checks": true
-      }
-    },
-    {
       "labelFr": "Contrôles dimensionnels > Arbre et palier : J1",
       "labelAr": null,
       "critical": false,
@@ -1047,6 +1025,28 @@
       "critical": false,
       "answerType": "TEXT",
       "options": null
+    },
+    {
+      "labelFr": "Pompe assemblée : Photos",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "IMAGE",
+      "options": {
+        "photoComments": true
+      }
+    },
+    {
+      "labelFr": "Pompe assemblée : Commentaires",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "MULTI_CHOICE",
+      "options": {
+        "choices": [
+          "Rotation normale de l'arbre",
+          "Conformité validée"
+        ],
+        "checks": true
+      }
     }
   ]
 }

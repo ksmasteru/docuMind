@@ -25,6 +25,7 @@ import AssignTask from "./AssignTask";
 import Orders from "./Orders";
 import Review from "./Review";
 import ReviewReport from "./ReviewReport";
+import EditReport from "./EditReport";
 import Dashboard from "./Dashboard";
 import Pumps from "./Pumps";
 import AlertDetail, { AlertsIndex } from "./AlertDetail";
@@ -42,6 +43,10 @@ import WorkshopAttachment from "./WorkshopAttachment";
 import RoleHome from "./RoleHome";
 import VerifyReport from "./VerifyReport";
 import ControlSheets from "./ControlSheets";
+import Clients, { ClientDetail } from "./Clients";
+import Equipments from "./Equipments";
+import Stock from "./Stock";
+import SpecSheets from "./SpecSheets";
 import { canOpen, homeFor } from "./roleTabs";
 import { pdfjs} from "react-pdf";
 
@@ -82,6 +87,8 @@ export default function App() {
           <Route path="/verify/:code" element={<VerifyReport />} />
           <Route path="/documents" element={<ProtectedRoute><SearchPage /></ProtectedRoute>} />
           <Route path="/upload" element={<ProtectedRoute><UploadPage /></ProtectedRoute>} />
+          {/* every pump model's spec sheet: read by everyone who works on pumps, kept up to date by the admin */}
+          <Route path="/fiches" element={<ProtectedRoute><SpecSheets /></ProtectedRoute>} />
           <Route path="/uploadedFiles" element={<UploadedFiles />}/>
           <Route path="/searchContent" element={<SearchContent/>} />
           <Route path="/ask" element={<ProtectedRoute><Ask /></ProtectedRoute>}/>
@@ -107,6 +114,7 @@ export default function App() {
           <Route path="/orders" element={<ProtectedRoute><Orders/></ProtectedRoute>}/>
           <Route path="/review" element={<ProtectedRoute><Review/></ProtectedRoute>}/>
           <Route path="/review/:id" element={<ProtectedRoute><ReviewReport/></ProtectedRoute>}/>
+          <Route path="/review/:id/modifier" element={<ProtectedRoute><EditReport/></ProtectedRoute>}/>
           {/* the workshop loop: each role's queue, a new request (Sales, or a manager from an alert), one intervention */}
           <Route path="/atelier" element={<ProtectedRoute><Workshop/></ProtectedRoute>}/>
           <Route path="/atelier/nouvelle" element={<ProtectedRoute><WorkshopRequest/></ProtectedRoute>}/>
@@ -123,6 +131,11 @@ export default function App() {
           {/* the placeholder home page of the workshop roles whose step isn't built yet */}
           <Route path="/accueil" element={<ProtectedRoute><RoleHome/></ProtectedRoute>}/>
           <Route path="/controles" element={<ProtectedRoute><ControlSheets/></ProtectedRoute>}/>
+          {/* the registered clients and pumps (Sales, the manager…), the spare parts (the storekeeper) */}
+          <Route path="/clients" element={<ProtectedRoute><Clients/></ProtectedRoute>}/>
+          <Route path="/clients/:id" element={<ProtectedRoute><ClientDetail/></ProtectedRoute>}/>
+          <Route path="/equipements" element={<ProtectedRoute><Equipments/></ProtectedRoute>}/>
+          <Route path="/magasin" element={<ProtectedRoute><Stock/></ProtectedRoute>}/>
           <Route path="/terrain" element={<ProtectedRoute><FieldAlerts/></ProtectedRoute>}/>
           <Route path="/terrain/signaler" element={<ProtectedRoute><FieldReportForm/></ProtectedRoute>}/>
           <Route path="/terrain/:number" element={<ProtectedRoute><FieldAlertDetail/></ProtectedRoute>}/>

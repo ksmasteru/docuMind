@@ -1,0 +1,380 @@
+{
+  "title": "Permis de feu (travail par point chaud)",
+  "type": "PERMIT",
+  "instructions": "Permis de travail par point chaud (soudage, meulage, découpage, chauffage) : à remplir avant les travaux. Numéro d'appel en cas d'urgence : 3355.",
+  "paperReference": null,
+  "paperEdition": "0-2",
+  "paperDate": "15/10/2024",
+  "layout": "CONTROL_SHEET",
+  "fillRoles": [
+    "USER",
+    "MANAGER",
+    "WORKSHOP_LEAD",
+    "HSE"
+  ],
+  "readRoles": [
+    "HSE",
+    "WORKSHOP_LEAD",
+    "MANAGER"
+  ],
+  "items": [
+    {
+      "labelFr": "Identification : Entreprise",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "PHOVA TECHNOLOGY",
+          "Entreprise extérieure"
+        ],
+        "required": true,
+        "group": "Entreprise"
+      }
+    },
+    {
+      "labelFr": "Identification : Nom de l'entreprise extérieure",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Entreprise"
+      }
+    },
+    {
+      "labelFr": "Identification : Date",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "DATE",
+      "options": {
+        "meta": "inspectionDate",
+        "group": "Horaire"
+      }
+    },
+    {
+      "labelFr": "Identification : Heure de début",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Horaire"
+      }
+    },
+    {
+      "labelFr": "Identification : Heure de fin",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Horaire"
+      }
+    },
+    {
+      "labelFr": "Identification : Zone du travail",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "meta": "equipment",
+        "group": "Zone"
+      }
+    },
+    {
+      "labelFr": "Identification : Demandeur du permis",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "required": true,
+        "group": "Zone"
+      }
+    },
+    {
+      "labelFr": "Identification : Intervenants sous-traitant / service",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT"
+    },
+    {
+      "labelFr": "Identification : Opération à effectuer",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Nature du travail et moyens : Nature du travail",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "MULTI_CHOICE",
+      "options": {
+        "choices": [
+          "Soudage",
+          "Meulage",
+          "Chauffage",
+          "Découpage"
+        ],
+        "allowOther": true,
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Nature du travail et moyens : Moyens",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "MULTI_CHOICE",
+      "options": {
+        "choices": [
+          "Chalumeau",
+          "Meuleuse",
+          "Arc"
+        ],
+        "allowOther": true,
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Nature du travail et moyens : Dangers / risques identifiés",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "MULTI_CHOICE",
+      "options": {
+        "choices": [
+          "Projection d'étincelles",
+          "Projections de particules",
+          "Incendie",
+          "Blessures",
+          "Électrisation / électrocution",
+          "Relâchement du disque"
+        ],
+        "allowOther": true,
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Équipement de protection individuelle : EPI portés",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "MULTI_CHOICE",
+      "options": {
+        "choices": [
+          "Casque soudure",
+          "Gants de soudeur",
+          "Tablier soudeur",
+          "Écran facial",
+          "Lunettes de sécurité",
+          "Anti-bruit",
+          "Masque à gaz",
+          "Masque à poussière"
+        ],
+        "allowOther": true,
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : La distance d'au moins 10 mètres dans les 3 dimensions avec les produits inflammables est respectée ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Les appareils sont-ils en parfait état (tension électrique convenable, branchement conforme, bon état des postes oxyacétyléniques, bouteilles sur chariot, tuyaux et clapet anti-retour...) ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Les matériaux combustibles ou inflammables se trouvant dans la zone d'intervention sont-ils éloignés, protégés ou couverts de bâches ignifugées ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Le nettoyage des traces de produits inflammables (comme la graisse, l'huile, ...) autour du poste de travail a été effectué ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : La zone d'intervention a-t-elle été délimitée et balisée ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Le lieu de travail, les locaux adjacents et les environs concernés par les projections d'étincelles ou les transferts de chaleur ont-ils été inspectés ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Le poste à souder est-il correctement mis à la terre ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Le matériel utilisé est-il en parfait état ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Les moyens d'alarme et de lutte contre le feu (extincteurs appropriés, ...) sont-ils disposés à portée immédiate ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Les opérateurs sont-ils formés à l'utilisation des moyens de lutte contre l'incendie ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures de prévention et de protection collective : Les issues de secours ont-elles été repérées avant les travaux ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non appliqué"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Commentaires et recommandations particulières : Commentaires et recommandations",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT"
+    },
+    {
+      "labelFr": "Délivrance et acceptation du permis : Demandeur du permis (nom et prénom)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Demandeur du permis"
+      }
+    },
+    {
+      "labelFr": "Délivrance et acceptation du permis : Demandeur du permis (date)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "DATE",
+      "options": {
+        "group": "Demandeur du permis"
+      }
+    },
+    {
+      "labelFr": "Délivrance et acceptation du permis : Chef d'atelier / Représentant PHOVA (nom et prénom)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Chef d'atelier / Représentant PHOVA"
+      }
+    },
+    {
+      "labelFr": "Délivrance et acceptation du permis : Chef d'atelier / Représentant PHOVA (date)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "DATE",
+      "options": {
+        "group": "Chef d'atelier / Représentant PHOVA"
+      }
+    },
+    {
+      "labelFr": "Délivrance et acceptation du permis : Représentant HSE (nom et prénom)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Représentant HSE"
+      }
+    },
+    {
+      "labelFr": "Délivrance et acceptation du permis : Représentant HSE (date)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "DATE",
+      "options": {
+        "group": "Représentant HSE"
+      }
+    }
+  ]
+}

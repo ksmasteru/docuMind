@@ -25,6 +25,8 @@ import { formatDateTime, serverMessage } from "./managerUtils";
 import { Field } from "./WorkshopRequest";
 import { UrgentBadge } from "./Workshop";
 import DossierButton from "./DossierButton";
+import ClientPicker from "./ClientPicker";
+import { useList } from "./registry";
 import { ACTION_TEXT, INTERVENTION_STATUS, PENDING_STEPS, REPORT_KIND, REVIEW_STEPS, ROLE_LABEL, STEP_STATUS, TASK_STATUS, inputClass, originLabel, pendingStepRoute, stepLabel } from "./workshopUtils";
 
 // "Refuser / Annuler" says what the final no means on each step that has one (canCancel)
@@ -41,6 +43,7 @@ const requestOf = (details) => ({
     fault: details.fault ?? "",
     urgent: details.urgent,
     client: details.client ?? "",
+    clientId: details.clientId ?? null,
     customerOrderNumber: details.customerOrderNumber ?? "",
 });
 
@@ -87,6 +90,7 @@ const WorkshopIntervention = () => {
         fault: request.fault.trim(),
         urgent: request.urgent,
         client: request.client.trim() || null,
+        clientId: request.clientId,
         customerOrderNumber: request.customerOrderNumber.trim() || null,
     });
 
@@ -394,7 +398,8 @@ const WorkshopIntervention = () => {
                     <div className="space-y-4">
                         <Field label="Équipement" required>
                             <input value={request.equipmentId} onChange={(e) => setRequest((r) => ({ ...r, equipmentId: e.target.value.toUpperCase() }))}
-                                disabled={busy} autoComplete="off" className={inputClass} />
+                                disabled={busy} autoComplete="off" list="registered-pumps" className={inputClass} />
+                            <RegisteredPumps />
                         </Field>
                         <Field label="Panne" required>
                             <textarea value={request.fault} onChange={update("fault")} disabled={busy} rows={3} className={inputClass} />
@@ -404,7 +409,8 @@ const WorkshopIntervention = () => {
                             Urgente
                         </label>
                         <Field label="Client" required>
-                            <input value={request.client} onChange={update("client")} disabled={busy} className={inputClass} />
+                            <ClientPicker value={{ clientId: request.clientId, client: request.client }} disabled={busy}
+                                onChange={({ clientId, client }) => setRequest((r) => ({ ...r, clientId, client }))} />
                         </Field>
                         <Field label="N° de commande client">
                             <input value={request.customerOrderNumber} onChange={update("customerOrderNumber")} disabled={busy}
@@ -422,6 +428,7 @@ const WorkshopIntervention = () => {
                     <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
                         <Info label="Équipement" value={details.equipmentId} />
                         <Info label="Client" value={details.client} />
+                        {details.clientNumber && <Info label="N° client" value={details.clientNumber} />}
                         <Info label="N° de commande client" value={details.customerOrderNumber} />
                         <Info label="Origine" value={originLabel(details)} />
                         <div className="sm:col-span-2"><Info label="Panne" value={details.fault} /></div>
@@ -447,6 +454,16 @@ const WorkshopIntervention = () => {
         </div>
     </Layout>)
 }
+
+// the registered pumps, offered in the equipment field (list="registered-pumps")
+const RegisteredPumps = () => {
+    const { data: pumps } = useList("/api/v1/pumps");
+    return (
+        <datalist id="registered-pumps">
+            {(pumps ?? []).map((p) => <option key={p.id} value={p.id}>{[p.model, p.clientName].filter(Boolean).join(" · ")}</option>)}
+        </datalist>
+    );
+};
 
 const Info = ({ label, value }) => (
     <div>

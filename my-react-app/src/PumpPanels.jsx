@@ -1,7 +1,7 @@
 // The bottom half of the pump page, one panel per action button:
 //   Mesures        the live readings and one metric's trend against its limits (twin, simulated for now)
 //   Interventions  the pump's alerts, and the work orders / reports whose equipmentId is this pump
-//   Documentation  the manuals of the pump's model, and the assistant
+//   Documentation  the documents linked to the pump's model (its sheet, PHOVA's, comparable pumps'), and the assistant
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -12,6 +12,7 @@ import { LIMITS } from "./fleetSimulator";
 import { METRICS, PUMP_STATES, SEVERITY } from "./pumpStates";
 import { ChartTooltip, ErrorBanner, PriorityBadge, SectionLabel } from "./managerUi";
 import { ORDER_STATUS, ago, chartColors, compact, formatAgo, formatDay, humanize, serverMessage } from "./managerUtils";
+import { KIND_LABEL } from "./pumpDocuments";
 
 const STATUS_COLORS = { warn: "#fab219", crit: "#d03b3b" };
 const clock = (ts) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -223,8 +224,10 @@ const fileSize = (bytes) => {
     return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${units[i]}`;
 };
 
-// The model's manuals: until the server serves PumpModel.manuals, they're found by file name
-// (GET /api/v1/files/{name}, "OTW" -> OTW.pdf, OTW_maintenance.pdf…).
+// The documents linked to the model (plan_pump_manuals.md part B): its spec sheet, PHOVA's documents, the manuals of
+// comparable pumps, as the admin ticked them on « Importer » or « Documents »
+// (GET /api/v1/pump-models/{model}/documents). No more search by file name: a manual named after another pump
+// (AHLSTAR.pdf for the OTW) shows once ticked, and a file merely containing « OTW » in its name doesn't.
 export function DocumentationPanel({ pump }) {
     const [result, setResult] = useState(null); // { model, files } or { model, error }
     const [attempt, setAttempt] = useState(0);
@@ -235,8 +238,8 @@ export function DocumentationPanel({ pump }) {
         let cancelled = false;
         const loadManuals = async () => {
             try {
-                const { data } = await apiClient.get(`/api/v1/files/${encodeURIComponent(pump.model)}`);
-                if (!cancelled) setResult({ model: pump.model, files: data.files ?? [] });
+                const { data } = await apiClient.get(`/api/v1/pump-models/${encodeURIComponent(pump.model)}/documents`);
+                if (!cancelled) setResult({ model: pump.model, files: (data ?? []).map((d) => ({ id: d.fileId, name: d.title, size: d.size, kind: d.kind })) });
             }
             catch (err) {
                 console.log("Error while fetching the pump's manuals", err);
@@ -269,11 +272,11 @@ export function DocumentationPanel({ pump }) {
     return (
         <div className="grid gap-5 lg:grid-cols-3">
             <section className="lg:col-span-2">
-                <SectionLabel>Manuels {pump.model}</SectionLabel>
+                <SectionLabel>Documents {pump.model}</SectionLabel>
                 {!current && <Muted className="mt-1">Chargement…</Muted>}
                 {current?.error && <div className="mt-2"><ErrorBanner message={current.error} onRetry={() => setAttempt((n) => n + 1)} /></div>}
                 {current?.files?.length === 0 && (
-                    <Muted className="mt-1">Aucun document dont le nom contient « {pump.model} ». Les manuels importés depuis la page Documents apparaissent ici.</Muted>
+                    <Muted className="mt-1">Aucun document rattaché à la {pump.model}. L'administrateur coche les modèles d'un document sur « Importer » ou « Documents » ; il apparaît alors ici.</Muted>
                 )}
                 {current?.files?.length > 0 && (
                     <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-700">
@@ -281,6 +284,11 @@ export function DocumentationPanel({ pump }) {
                             <li key={file.id} className="flex items-center gap-3 py-2">
                                 <FileText className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
                                 <span className="min-w-0 flex-1 truncate text-sm text-slate-900 dark:text-slate-100">{file.name}</span>
+                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${file.kind === "COMPARABLE"
+                                    ? "bg-warn/10 text-warn" : file.kind === "SPEC" ? "bg-primary/10 text-primary" : "bg-ok/10 text-ok"}`}
+                                    title={file.kind === "COMPARABLE" ? "Manuel d'une pompe similaire : ses valeurs ne sont pas celles de ce modèle" : undefined}>
+                                    {KIND_LABEL[file.kind] ?? file.kind}
+                                </span>
                                 <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{fileSize(file.size)}</span>
                                 <button type="button" onClick={() => openFile(file)}
                                     className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1A75BC] hover:bg-[#1A75BC]/10 dark:text-[#5BC6E8] dark:hover:bg-[#5BC6E8]/10">

@@ -92,6 +92,11 @@ public interface TaskRepository extends JpaRepository<TaskModel, String>
     boolean existsByTechnicianEmailAndAlertNumberAndStatusNotIn(String technicianEmail, Long alertNumber,
                                                                 Collection<TaskStatus> statuses);
 
+    // a technician's open task asking for this form: he may open it and send it, whatever roles the form
+    // names (the manager assigns any report: CheckListTemplateService.getInspectionForm, TaskService.isAssignedForm)
+    boolean existsByTechnicianEmailAndTemplateIdAndStatusIn(String technicianEmail, String templateId,
+                                                            Collection<TaskStatus> statuses);
+
     // the work orders made before they recorded their alert (AlertService.backfillOrderAlerts)
     List<TaskModel> findByIdInAndAlertNumberIsNull(Collection<String> ids);
 

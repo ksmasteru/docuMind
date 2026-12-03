@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.docuMind.backend.model.FormCreationDto;
@@ -48,11 +49,13 @@ public class CheckListController{
         return ResponseEntity.ok(response);
     }
 
-    // reutrn [{type, title, id}, ...] of the ACTIVE FORMS the caller's role may fill
+    // reutrn [{type, title, id}, ...] of the ACTIVE FORMS the caller's role may fill.
+    // ?assign=true (a new order's form list): every active form, for a manager or the admin
     @GetMapping("/options")
-    public ResponseEntity<FormOptionsResponse>getFormOptions(Authentication authentication)
+    public ResponseEntity<FormOptionsResponse>getFormOptions(
+            @RequestParam(value = "assign", defaultValue = "false") boolean assign, Authentication authentication)
     {
-        FormOptionsResponse response = checkListService.getFormOptions(authentication.getName());
+        FormOptionsResponse response = checkListService.getFormOptions(authentication.getName(), assign);
         return ResponseEntity.ok(response);
     }
 

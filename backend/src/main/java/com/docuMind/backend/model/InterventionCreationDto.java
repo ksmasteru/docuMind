@@ -18,6 +18,8 @@ public record InterventionCreationDto(
 
     // optional: Sales usually knows them, a manager doesn't
     String client,
-    String customerOrderNumber
+    String customerOrderNumber,
+    // a registered Client (its name then replaces client); null: client is the name as typed
+    String clientId
 )
 {}

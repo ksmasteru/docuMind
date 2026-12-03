@@ -14,6 +14,7 @@ import phovaLogo from "./assets/phova_logo.png";
 import { TICK_MS, useFleet } from "./fleetSimulator";
 import { syncAlerts, useAlertIssues } from "./alertStore";
 import { NAV_LINKS, NAV_SECTIONS, homeFor, tabsFor } from "./roleTabs";
+import NotificationBell from "./NotificationBell";
 
 const ROLE_LABEL = { MANAGER: "Manager", ADMIN: "Administrateur", USER: "Technicien" };
 
@@ -228,6 +229,8 @@ export default function AppShell({ active, contentClass, children }) {
                 </span>
               )}
             </Link>
+            {/* the notifications (NotificationBell.jsx): tasks, reviews, workshop steps, stock */}
+            <NotificationBell className={cn("p-1.5", LOOK.icon)} />
             <ThemeToggle className={cn("flex items-center justify-center p-1.5", LOOK.icon)} />
             <span className="h-6 w-px bg-border" aria-hidden="true" />
             <AccountMenu />

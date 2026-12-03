@@ -79,6 +79,8 @@
     .closing .sign { width: 62mm; background: #DCE9F5; }
     .closing .sign .t { font-weight: 700; }
     .closing .sign .who { margin-top: 3mm; }
+    /* the author's drawn signature (SignatureService) */
+    .closing .sign .sig { display: block; height: 12mm; max-width: 55mm; margin-top: 1.5mm; }
 
     .reference { margin-top: 3mm; font-size: 6.5pt; color: #6b6b6b; }
   </style>
@@ -184,6 +186,7 @@
         <div class="t">Date &amp; signature Responsable qualité :</div>
         <div class="who" th:text="${s.inspector}">Sara Alami</div>
         <div th:text="${s.submittedAt}">06/10/2026 14:32</div>
+        <img th:if="${signatures != null and signatures.author != null}" th:src="${signatures.author}" class="sig" alt="Signature" />
       </td>
     </tr>
   </table>

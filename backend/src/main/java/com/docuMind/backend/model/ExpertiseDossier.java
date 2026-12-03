@@ -69,5 +69,9 @@ public record ExpertiseDossier(
     // tone: reuse (validated), replace (returned / cancelled), info (created, assigned)
     public record TimelineRow(String date, String step, String action, String actor, String comment, String tone) {}
 
-    public record Signature(String role, String name, String date) {}
+    // image: the drawn signature as a data URI (SignatureService), null when there is none
+    public record Signature(String role, String name, String date, String image) {
+        // a box with no drawn signature (name and date only)
+        public Signature(String role, String name, String date) { this(role, name, date, null); }
+    }
 }

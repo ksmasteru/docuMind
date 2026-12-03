@@ -131,6 +131,8 @@ public class SubmissionPdfService {
         // what became of the report (« Validé par … le … », templates/verification.html :: approval); null
         // for a report that answers no task and for a preview
         context.setVariable("review", report.review());
+        // the drawn signatures (author, reviewer), null when nobody signed: the « Visa » boxes
+        context.setVariable("signatures", report.signatures());
         // the verification block at the end of every report (templates/verification.html); none on a preview
         if (report.verification() != null)
             context.setVariable("verification", new VerificationBlock(report.verification().code(),

@@ -4,6 +4,7 @@ import { useTaskCounts } from "./taskCounts";
 import { useAuth } from "./AuthContext";
 import PhovaLogo from "./PhovaLogo";
 import AppShell from "./AppShell";
+import NotificationBell from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
 import { NAV_LINKS, SIDEBAR_ROLES, homeFor, tabsFor } from "./roleTabs";
 
@@ -56,6 +57,7 @@ export function TopBar({ active }) {
         <Link to="/users"  className={linkClass("users")}>Members</Link></>
         }
         <span className="flex items-center gap-1 py-2">
+          <NotificationBell className={iconButton} />
           <Link to="/compte" aria-label="Mon compte" title="Mon compte" aria-current={active === "account" ? "page" : undefined} className={iconButton}>
             <UserRound className="size-4" />
           </Link>

@@ -29,9 +29,28 @@ public record SubmissionReport(
     List<ExtraPart> extraParts, // v2 expertise reports: the parts the technician added; empty otherwise
     Verification verification,  // the code and URL printed with the QR code; null for a preview not sent
     Paper paper,                // the paper sheet a control sheet replaces (its header); null for the other forms
-    Review review               // what became of it, for a task's report; null for a standalone one or a preview
+    Review review,              // what became of it, for a task's report; null for a standalone one or a preview
+    Signatures signatures       // the drawn signatures to print; null when nobody signed it
 )
 {
+    // a report without signatures: everything else as given
+    public SubmissionReport(String title, String type, int version, String instructions, String submissionId,
+                            String equipment, String inspectionDate, String inspector, String submittedAt,
+                            String status, String remarks, List<ReportRow> answers, List<ExtraPart> extraParts,
+                            Verification verification, Paper paper, Review review)
+    {
+        this(title, type, version, instructions, submissionId, equipment, inspectionDate, inspector,
+             submittedAt, status, remarks, answers, extraParts, verification, paper, review, null);
+    }
+    public SubmissionReport withSignatures(Signatures signatures)
+    {
+        return new SubmissionReport(title, type, version, instructions, submissionId, equipment, inspectionDate,
+            inspector, submittedAt, status, remarks, answers, extraParts, verification, paper, review, signatures);
+    }
+    // the drawn signatures (SignatureService), as data URIs for the PDF; each null when missing:
+    //   author    the one who sent it, as stamped when he sent it
+    //   reviewer  the one who validated this version, as stamped when he validated it
+    public record Signatures(String author, String reviewer) {}
     // a report whose review isn't known (a preview, a test): everything else as given
     public SubmissionReport(String title, String type, int version, String instructions, String submissionId,
                             String equipment, String inspectionDate, String inspector, String submittedAt,
@@ -45,7 +64,7 @@ public record SubmissionReport(
     public SubmissionReport withReview(Review review)
     {
         return new SubmissionReport(title, type, version, instructions, submissionId, equipment, inspectionDate,
-            inspector, submittedAt, status, remarks, answers, extraParts, verification, paper, review);
+            inspector, submittedAt, status, remarks, answers, extraParts, verification, paper, review, signatures);
     }
 
     // What became of a task's report, printed on it (« Validé par … le … ») and shown on its page.

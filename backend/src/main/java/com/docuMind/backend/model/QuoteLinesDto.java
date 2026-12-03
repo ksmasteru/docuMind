@@ -32,6 +32,8 @@ public record QuoteLinesDto(
         @NotNull(message = "each part needs a unit price")
         @DecimalMin(value = "0.00", message = "a unit price can't be negative")
         @Digits(integer = 10, fraction = 2, message = "a unit price has at most 10 digits and 2 decimals")
-        BigDecimal unitPrice
+        BigDecimal unitPrice,
+        // a part of the store (SparePart), picked from the catalogue; null for a line typed freely
+        String partId
     ) {}
 }

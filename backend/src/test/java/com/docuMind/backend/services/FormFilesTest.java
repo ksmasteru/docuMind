@@ -16,6 +16,9 @@ import org.junit.jupiter.api.Test;
 
 import com.docuMind.backend.model.ExpertiseReportV2;
 import com.docuMind.backend.model.FormCreationDto;
+import com.docuMind.backend.model.enums.AnswerType;
+import com.docuMind.backend.model.enums.ChecklistType;
+import com.docuMind.backend.model.enums.FormLayout;
 import com.docuMind.backend.model.enums.UserRole;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -23,7 +26,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 
-// The form files scripts/init-server.sh posts (forms/quality/, forms/workshop/): each one must be accepted by
+// The form files scripts/init-server.sh posts (forms/quality/, forms/workshop/, forms/hse/): each one must be accepted by
 // POST /api/v1/forms/, so they are read here as the server reads them, then checked like it does
 // (FormCreationDto's constraints, then StructuredAnswers.checkOptions for every question)
 class FormFilesTest {
@@ -35,7 +38,7 @@ class FormFilesTest {
     private List<Path> formFiles() throws IOException
     {
         List<Path> files = new ArrayList<>();
-        for (String folder : List.of("quality", "workshop"))
+        for (String folder : List.of("quality", "workshop", "hse"))
             try (Stream<Path> listed = Files.list(FORMS.resolve(folder))) {
                 listed.filter(p -> p.toString().endsWith(".json")).sorted().forEach(files::add);
             }
@@ -52,7 +55,7 @@ class FormFilesTest {
     {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
         List<Path> files = formFiles();
-        assertEquals(9, files.size(), "8 quality forms and the assembly report: " + files);
+        assertEquals(14, files.size(), "8 quality forms, the assembly report and 5 HSE forms: " + files);
         for (Path file : files)
         {
             FormCreationDto form = read(file);
@@ -96,5 +99,39 @@ class FormFilesTest {
         assertTrue(form.items().stream()
                 .filter(i -> i.options() != null && i.options().path("remark").asBoolean(false))
                 .allMatch(FormCreationDto.FormItem::critical));
+    }
+
+    // 3 December 2026: PHOVA's safety sheets (plan_formulaires_hse.md). The rapports server has only ADMIN, MANAGER
+    // and USER: each form is filled by technicians and managers there, and read by the manager
+    @Test
+    void theHseFormsAreFilledByTechniciansAndManagers() throws IOException
+    {
+        for (String name : List.of("checklist_pont_roulant", "checklist_gerbeur", "checklist_meuleuse", "permis_de_feu",
+                "sor_safety_observation_report"))
+        {
+            FormCreationDto form = read(FORMS.resolve("hse/" + name + ".json"));
+            assertTrue(form.fillRoles().containsAll(List.of(UserRole.USER, UserRole.MANAGER, UserRole.HSE)), name);
+            assertTrue(form.readRoles().containsAll(List.of(UserRole.MANAGER, UserRole.HSE)), name);
+            if (name.startsWith("checklist_"))
+            {
+                // the original checklist sheet: every point Bon / Mauvais, the safety points critical
+                assertEquals(null, form.layout(), name);
+                assertTrue(form.items().stream().allMatch(i -> i.answerType() == AnswerType.BON_MAUVAIS), name);
+                assertTrue(form.items().stream().anyMatch(FormCreationDto.FormItem::critical), name);
+            }
+            else
+            {
+                // the section wizard: its equipment and date come from the form
+                assertEquals(FormLayout.CONTROL_SHEET, form.layout(), name);
+                assertEquals(List.of("equipment", "inspectionDate"), form.items().stream()
+                        .filter(i -> i.options() != null && i.options().has("meta"))
+                        .map(i -> i.options().get("meta").asText()).sorted().toList(), name);
+            }
+        }
+        FormCreationDto crane = read(FORMS.resolve("hse/checklist_pont_roulant.json"));
+        assertEquals("Checklist du pont roulant", crane.title(), "the old form's title: a server that has it leaves it alone");
+        assertEquals(16, crane.items().size());
+        assertTrue(crane.items().stream().allMatch(i -> i.labelAr() != null && !i.labelAr().isBlank()), "the sheet's Arabic");
+        assertEquals(ChecklistType.PERMIT, read(FORMS.resolve("hse/permis_de_feu.json")).type());
     }
 }

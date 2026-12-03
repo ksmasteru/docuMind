@@ -141,7 +141,8 @@
   .ph .cap .n { color: #1c2345; font-weight: bold; }
   .ph .cap .muted { font-size: 8pt; }
 
-  .blk { margin-bottom: 3mm; }
+  /* a block stays whole (a comment's title with its text) when its card goes on over the next page */
+  .blk { margin-bottom: 3mm; page-break-inside: avoid; }
   .blk:last-child { margin-bottom: 0; }
   .lbl { font-size: 9pt; font-weight: bold; text-transform: uppercase; color: #000000; margin-bottom: 2mm; }
   .ticked { margin: 0; padding: 0; }
@@ -254,6 +255,11 @@
   .toc a { color: #1c2345; text-decoration: none; }
   .toc a:after { content: target-counter(attr(href), page); }
   .chaptered .chapter-head { page-break-after: avoid; }
+  /* a short chapter (a text, a few photos) follows the previous one instead of starting a page */
+  .chapter-flow { margin-top: 10mm; }
+  .chapter-flow .chapter-head { padding-top: 0; }
+  /* a chapter's first card: right below its heading, going on over the next page when it is taller than the rest */
+  .chaptered .card.lead { page-break-inside: auto; }
 
   /* ---------------------------------------------------------------- traceability */
   .trace { width: 100%; table-layout: fixed; margin-top: 2mm; }
@@ -266,6 +272,11 @@
   .tbox .when { font-size: 8pt; color: #000000; margin-top: 0.4mm; padding: 0 1.9mm; }
   .tbox .sign { margin: 5mm 1.9mm 0 1.9mm; border-top: 0.5pt dotted #848484; font-size: 7.5pt; color: #848484; padding-top: 0.6mm; }
   .tbox > .when { margin-top: 5mm; padding-top: 0.6mm; }  /* the version, in the signature's place: the boxes end level */
+  /* a drawn signature (SignatureService) sits above the dotted line, in the 5 mm the line leaves above it
+     (0.3 + 4.4 + 0.3): the boxes still end level. The line then goes on the « Signature » label */
+  .tbox .sign.signed { margin-top: 0.3mm; border-top: none; padding-top: 0; }
+  .tbox .sign.signed .sig { display: block; height: 4.4mm; max-width: 100%; margin-bottom: 0.3mm; }
+  .tbox .sign.signed span { display: block; border-top: 0.5pt dotted #848484; padding-top: 0.6mm; }
   .refs { margin-top: 3mm; font-size: 8pt; color: #848484; }
 </style>
 </head>
@@ -301,7 +312,7 @@
   <table class="doc-head">
     <tr>
       <td style="width: 60%; padding-right: 6mm;">
-        <div class="kicker">Rapport d'expertise</div>
+        <div class="kicker" th:text="${r.docName()}">Rapport d'expertise pompe</div>
         <h1 th:text="${r.kindLabel}">Démontage et expertise</h1>
         <div class="sub">
           <span>Pompe </span><b th:text="${r.equipment}">03DYS30</b>
@@ -360,11 +371,44 @@
     <th:block th:replace="~{expertise/parts :: identity(${r}, 2)}"></th:block>
   </div>
 
+  <th:block th:replace="~{expertise/parts :: reception(${r}, ${p})}"></th:block>
   <th:block th:replace="~{expertise/parts :: partsTable(${r}, ${p})}"></th:block>
   <th:block th:replace="~{expertise/parts :: outTable(${r}, ${p})}"></th:block>
   <th:block th:replace="~{expertise/parts :: sections(${r}, ${p}, false)}"></th:block>
   <th:block th:replace="~{expertise/parts :: trace(${r}, true)}"></th:block>
 </th:block>
+</th:block>
+
+<!-- ======================================================================= the pump as received -->
+<!-- « Pompe à la réception », merged into the identification (no chapter of its own): its photos, what was
+     seen, the comment; one card like the parts' -->
+<th:block th:fragment="reception(r, p)">
+  <div th:if="${r.reception != null}" th:id="${p} + ${r.reception.anchor}">
+    <div class="keep" th:each="c, cs : ${r.reception.cards}">
+      <h3 class="block-title" th:if="${cs.first}">Pompe à la réception</h3>
+      <table class="card" th:id="${p} + ${c.anchor}">
+        <tr class="head" th:if="${c.name != null or c.state != null}">
+          <td colspan="2">
+            <table style="width: 100%;"><tr>
+              <td class="name" style="padding: 0; background: none; border: none;" th:text="${c.name != null ? c.name : 'État à la réception'}">État à la réception</td>
+              <td class="state" style="padding: 0; background: none; border: none;">
+                <span th:if="${c.state != null}" class="chip" th:classappend="'t-' + ${c.tone}" th:text="${c.state}">Anomalies</span>
+              </td>
+            </tr></table>
+          </td>
+        </tr>
+        <tr class="body">
+          <td class="pics" th:if="${!#lists.isEmpty(c.photos)}">
+            <th:block th:replace="~{expertise/parts :: photos(${c.photos})}"></th:block>
+          </td>
+          <td class="info">
+            <th:block th:each="b : ${c.blocks}"><th:block th:replace="~{expertise/parts :: block(${b})}"></th:block></th:block>
+            <div class="muted small" th:if="${#lists.isEmpty(c.blocks)}">Photos seules.</div>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
 </th:block>
 
 <!-- ======================================================================= each part's state -->
@@ -412,11 +456,13 @@
 <th:block th:fragment="sections(r, p, chapters)">
   <!-- the sections, in the form's order, from page 2; a rubrique left blank is only named at the end -->
   <div class="sections" th:classappend="${chapters} ? 'chaptered'">
-  <div class="section" th:each="s : ${r.sections}" th:id="${p} + ${s.anchor}" th:classappend="${chapters} ? 'chapter'"
+  <div class="section" th:each="s : ${r.sections}" th:id="${p} + ${s.anchor}"
+       th:classappend="${chapters} ? (${s.compact} ? 'chapter-flow' : 'chapter')"
        th:if="${!#lists.isEmpty(s.cards) or !#lists.isEmpty(s.geometry)}">
     <th:block>
-      <!-- the geometric checks: kept on one page with the section's band -->
-      <div class="keep" th:if="${!#lists.isEmpty(s.geometry)}">
+      <!-- the geometric checks: kept on one page with the section's band. Under a chapter heading (always at
+           the top of a page) they need no keeping: a block taller than the page left a blank page, then the heading alone -->
+      <div th:classappend="${chapters} ? '' : 'keep'" th:if="${!#lists.isEmpty(s.geometry)}">
       <th:block th:replace="~{expertise/parts :: sectionHead(${s}, ${chapters})}"></th:block>
       <!-- judged: the form asks each check's conformity (the assembly report): a column for it, the drawings larger -->
       <table class="geo" th:with="judged=${!#lists.isEmpty(s.geometry.?[status != null])}" th:classappend="${judged} ? 'judged'">
@@ -424,9 +470,9 @@
           <tr>
             <th th:style="${judged} ? 'width: 38mm;' : 'width: 21mm;'">Schéma</th>
             <th class="l">Contrôle</th>
-            <th:block th:if="${s.geometryColumns gt 0}"><th th:each="n : ${#numbers.sequence(1, s.geometryColumns)}" style="width: 15mm;" th:text="'Prise ' + ${n}">Prise 1</th></th:block>
-            <th th:if="${s.geometryColumns == 0}" style="width: 40mm;">Prises</th>
-            <th style="width: 21mm;" th:text="'Moyenne' + (${s.geometryUnit != null} ? ' (' + ${s.geometryUnit} + ')' : '')">Moyenne (mm)</th>
+            <th:block th:if="${!s.singleValue and s.geometryColumns gt 0}"><th th:each="n : ${#numbers.sequence(1, s.geometryColumns)}" style="width: 15mm;" th:text="'Prise ' + ${n}">Prise 1</th></th:block>
+            <th th:if="${!s.singleValue and s.geometryColumns == 0}" style="width: 40mm;">Prises</th>
+            <th style="width: 24mm;" th:text="(${s.singleValue} ? 'Valeur max' : 'Moyenne') + (${s.geometryUnit != null} ? ' (' + ${s.geometryUnit} + ')' : '')">Moyenne (mm)</th>
             <th th:if="${judged}" style="width: 25mm;">Conformité</th>
           </tr>
         </thead>
@@ -434,24 +480,25 @@
           <td class="thumb"><img th:if="${g.drawing != null}" th:src="${g.drawing}" alt="Schéma"/></td>
           <td class="ctl"><div class="n" th:text="${g.control}">Concentricité de l'arbre</div>
             <div class="c" th:if="${g.comment != null}" th:text="${g.comment}">RAS</div></td>
-          <td th:if="${s.geometryColumns gt 0}" th:each="v : ${g.readings}" th:text="${v != null ? v : '—'}">0,05</td>
-          <td th:if="${s.geometryColumns == 0}" th:text="${g.empty ? '—' : g.list}">0,05 · 0,06</td>
-          <td class="avg"><span th:text="${g.average != null ? g.average : 'Non mesuré'}">0,05</span><span class="flag" th:if="${g.out}">Hors tolérance</span></td>
+          <td th:if="${!s.singleValue and s.geometryColumns gt 0}" th:each="v : ${g.readings}" th:text="${v != null ? v : '—'}">0,05</td>
+          <td th:if="${!s.singleValue and s.geometryColumns == 0}" th:text="${g.empty or g.na ? '—' : g.list}">0,05 · 0,06</td>
+          <td class="avg"><span th:text="${g.na ? 'NA' : (g.average != null ? g.average : '—')}">0,05</span><span class="flag" th:if="${g.out}">Hors tolérance</span></td>
           <td th:if="${judged}" class="st"><span th:if="${g.status != null}" class="chip" th:classappend="'t-' + ${g.tone}" th:text="${g.status}">Conforme</span></td>
         </tr>
       </table>
       </div>
 
-      <!-- a card per page: a part, a check, a group of measures; the band stays with the first one -->
-      <div th:each="c, cs : ${s.cards}" th:classappend="${cs.first} ? 'keep'">
+      <!-- a card per page: a part, a check, a group of measures; the band stays with the first one.
+           Under a chapter heading the first card starts right below it and may go on over the next page (lead):
+           kept whole, a card nearly a page tall left a blank page, then the heading alone on the next one -->
+      <div th:each="c, cs : ${s.cards}" th:classappend="${cs.first and (!chapters or s.compact)} ? 'keep'">
       <th:block th:if="${cs.first}"><th:block th:replace="~{expertise/parts :: sectionHead(${s}, ${chapters})}"></th:block></th:block>
-      <table class="card" th:id="${p} + ${c.anchor}">
+      <table class="card" th:id="${p} + ${c.anchor}" th:classappend="${cs.first and chapters and !s.compact} ? 'lead'">
         <tr class="head" th:if="${c.name != null or c.state != null}">
           <td colspan="2">
             <table style="width: 100%;"><tr>
               <td class="name" style="padding: 0; background: none; border: none;">
                 <span th:text="${c.name != null ? c.name : s.name}">Corps de pompe</span>
-                <span class="added" th:if="${c.added}"> · pièce ajoutée</span>
               </td>
               <td class="state" style="padding: 0; background: none; border: none;">
                 <span th:if="${c.state != null}" class="chip" th:classappend="'t-' + ${c.tone}" th:text="${c.state}">Réutilisable</span>
@@ -480,15 +527,18 @@
       </div>
     </th:block>
 
-    <div class="note" th:if="${!#lists.isEmpty(s.blankPages)}">
-      <b>Non renseignés : </b><span th:text="${#strings.listJoin(s.blankPages, ', ')}">Palier, Arbre</span>
-    </div>
   </div>
-  </div>
-  <div class="note" th:with="blank=${r.sections.?[cards.isEmpty() and geometry.isEmpty()]}" th:if="${!#lists.isEmpty(blank)}">
-    <b>Rubriques non renseignées : </b><span th:text="${#strings.listJoin(blank.![number + ' · ' + name], ', ')}">06 · Pompe assemblée</span>
   </div>
 
+</th:block>
+
+<!-- ======================================================================= a signature line -->
+<!-- the dotted « Signature » line of a box, with the drawn signature above it when there is one (image: a data URI) -->
+<th:block th:fragment="sign(image)">
+  <div class="sign" th:classappend="${image != null} ? 'signed'">
+    <img th:if="${image != null}" th:src="${image}" class="sig" alt="Signature" />
+    <span>Signature</span>
+  </div>
 </th:block>
 
 <!-- ======================================================================= remarks and traceability -->
@@ -507,8 +557,9 @@
             <div class="lbl">Rédigé par</div>
             <div class="who" th:text="${r.inspector}">Hicham</div>
             <div class="when" th:text="${r.trace.preview} ? 'Pas encore envoyé' : 'Envoyé le ' + ${r.submittedAt}">Envoyé le 08/11/2026 12:05</div>
+            <div class="when" th:if="${r.trace.editedBy != null}" th:text="'Modifié par ' + ${r.trace.editedBy} + (${r.trace.editedAt != null} ? ' le ' + ${r.trace.editedAt} : '')">Modifié par le manager</div>
           </div>
-          <div class="sign">Signature</div>
+          <th:block th:replace="~{expertise/parts :: sign(${r.signatures != null ? r.signatures.author : null})}"></th:block>
         </div></td>
         <!-- the assembly report is signed by manufacturing and by quality (RASSN-02 « Validation & Qualité ») -->
         <th:block th:if="${r.kind == 'ASSEMBLAGE'}">
@@ -525,7 +576,7 @@
             <div class="who" th:text="${r.trace.reviewer != null ? r.trace.reviewer : ' '}">Responsable qualité</div>
             <div class="when" th:if="${r.trace.reviewer != null}" th:text="'Validé le ' + ${r.trace.reviewedAt}">Validé le 08/11/2026</div>
           </div>
-          <div class="sign">Signature</div>
+          <th:block th:replace="~{expertise/parts :: sign(${r.trace.reviewer != null and r.signatures != null ? r.signatures.reviewer : null})}"></th:block>
         </div></td>
         </th:block>
         <th:block th:unless="${r.kind == 'ASSEMBLAGE'}">
@@ -536,7 +587,7 @@
             <div class="when" th:text="${r.trace.reviewer != null ? 'Validé le ' + r.trace.reviewedAt : 'En attente de validation'}">Validé le 08/11/2026</div>
             <div class="when small" th:if="${r.trace.reviewStep != null}" th:text="'Étape ' + ${r.trace.reviewStep}">Étape 9</div>
           </div>
-          <div class="sign">Signature</div>
+          <th:block th:replace="~{expertise/parts :: sign(${r.trace.reviewer != null and r.signatures != null ? r.signatures.reviewer : null})}"></th:block>
         </div></td>
         <td class="cell last"><div class="tbox">
           <div class="tbody">
@@ -662,7 +713,6 @@
   <div class="blk" th:if="${b.kind == 'choices'}">
     <div class="lbl" th:text="${b.label}">Constats</div>
     <div class="ticked"><div th:each="c : ${b.checked}"><span class="box">&#160;</span><span th:text="${c}">Corrosion</span></div></div>
-    <div class="others" th:if="${!#lists.isEmpty(b.unchecked)}"><b>Non constatés : </b><span th:text="${#strings.listJoin(b.unchecked, ' · ')}">Fissures · Érosion</span></div>
   </div>
 
   <!-- a recommendation, a choice -->
@@ -695,8 +745,8 @@
     <tr th:each="m : ${b.measures}" th:classappend="(${m.empty} ? 'empty ' : '') + (${m.out} ? 'out' : '')">
       <td class="mark" th:text="${m.mark}">J5</td>
       <td th:if="${b.columns gt 0}" th:each="v : ${m.readings}" th:text="${v != null ? v : '—'}">0,02</td>
-      <td th:if="${b.columns == 0}" class="list" th:text="${m.empty ? '—' : m.list}">0,1 · 0,2</td>
-      <td class="avg"><span th:text="${m.average != null ? m.average : 'Non mesuré'}">0,023</span><span class="flag" th:if="${m.out}">Hors tolérance</span></td>
+      <td th:if="${b.columns == 0}" class="list" th:text="${m.empty or m.na ? '—' : m.list}">0,1 · 0,2</td>
+      <td class="avg"><span th:text="${m.na ? 'NA' : (m.average != null ? m.average : '—')}">0,023</span><span class="flag" th:if="${m.out}">Hors tolérance</span></td>
     </tr>
   </table>
 
@@ -723,7 +773,7 @@
     <tr th:each="c, cs : ${b.checks}" th:classappend="(${c.bad} ? 'bad ' : '') + (${cs.odd} ? '' : 'alt')" class="keep">
       <td class="no c" th:text="${c.number}">01</td>
       <td th:text="${c.label}">Contrôle général de la propreté</td>
-      <td class="st"><span th:if="${c.status != null}" class="chip" th:classappend="'t-' + ${c.tone}" th:text="${c.status}">Conforme</span><span th:if="${c.status == null}" class="muted">Non renseigné</span></td>
+      <td class="st"><span th:if="${c.status != null}" class="chip" th:classappend="'t-' + ${c.tone}" th:text="${c.status}">Conforme</span><span th:if="${c.status == null}" class="muted">—</span></td>
       <td th:text="${c.remark != null ? c.remark : ''}"></td>
     </tr>
   </table>

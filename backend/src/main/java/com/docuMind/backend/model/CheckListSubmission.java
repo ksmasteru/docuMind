@@ -86,6 +86,28 @@ public class CheckListSubmission{
     @Column(length = 64)
     private String contentHash;
 
+    // the signature (UserSignature) its author had when he sent it: the PDF shows it, and the fingerprint
+    // covers its image. null for a report sent without one (or before signatures existed)
+    @Column
+    private String authorSignatureId;
+
+    // v2 expertise reports: the parts renamed in the form, as JSON { "Inspection des pièces > Corps de pompe":
+    // "Corps de volute" } (SubmissionService.partNamesOf); the report shows the new names. null: none renamed
+    @Column(columnDefinition = "TEXT")
+    private String partNames;
+
+    // the file name the manager gave the downloadable PDF (without « .pdf »); null: the default one
+    @Column(length = 150)
+    private String pdfName;
+
+    // a version written by a manager from the one he reviewed (« Modifier le rapport »): his email, and the
+    // version it was made from. The author (userId) stays the technician who wrote the first one
+    @Column
+    private String editedBy;
+
+    @Column
+    private String previousSubmissionId;
+
     // answers: one submission → many answers.
     // No column here: each answer row stores submission_id (see CheckListAnswer.submission).
     // mappedBy = "submission" says "read the link from that field".
@@ -123,6 +145,18 @@ public class CheckListSubmission{
     public String getRemarks()                          { return remarks; }
     public void setRemarks(String remarks)              { this.remarks = remarks; }
 
+    public String getPartNames()                        { return partNames; }
+    public void setPartNames(String partNames)          { this.partNames = partNames; }
+
+    public String getPdfName()                          { return pdfName; }
+    public void setPdfName(String pdfName)              { this.pdfName = pdfName; }
+
+    public String getEditedBy()                         { return editedBy; }
+    public void setEditedBy(String editedBy)            { this.editedBy = editedBy; }
+
+    public String getPreviousSubmissionId()             { return previousSubmissionId; }
+    public void setPreviousSubmissionId(String id)      { this.previousSubmissionId = id; }
+
     public String getTaskId()                           { return taskId; }
     public void setTaskId(String taskId)                { this.taskId = taskId; }
 
@@ -134,6 +168,8 @@ public class CheckListSubmission{
 
     public String getContentHash()                      { return contentHash; }
     public void setContentHash(String contentHash)      { this.contentHash = contentHash; }
+    public String getAuthorSignatureId()                { return authorSignatureId; }
+    public void setAuthorSignatureId(String id)         { this.authorSignatureId = id; }
 
     public List<CheckListAnswer> getAnswers()           { return Collections.unmodifiableList(answers); }
     // replaces all answers, going through addAnswer so each answer gets its submission

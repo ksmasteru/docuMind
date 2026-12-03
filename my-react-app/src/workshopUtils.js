@@ -81,18 +81,17 @@ export const latestReportOf = (details, stepCode) => {
 // the steps where the technician's report is reviewed (WorkshopReport.jsx): after step 8 / 16
 export const REVIEW_STEPS = ["VALIDER_RAPPORT", "CONTROLE_FINAL"];
 
-// the steps worked on their own page while their content is to come (WorkshopPendingStep.jsx):
-// /atelier/:id/etape/:slug. to: who the intervention goes to after "Valider"
+// the steps worked on their own page (WorkshopPendingStep.jsx): /atelier/:id/etape/:slug.
+// to: who the intervention goes to after "Valider"; stock: the page lists the parts the intervention holds
+// (StockService): 12 shows what is short, 13 takes them out of the store and is refused while one is short
 export const PENDING_STEPS = {
     DISPONIBILITE_PDR: {
-        slug: "pdr", title: "Disponibilité des pièces de rechange", card: "Vérification des pièces",
-        soon: "La vérification de la disponibilité des pièces de rechange arrivera prochainement.",
-        to: "au magasinier",
+        slug: "pdr", title: "Disponibilité des pièces de rechange", card: "Pièces du devis",
+        stock: "check", to: "au magasinier",
     },
     SORTIE_PIECES: {
-        slug: "sortie-pieces", title: "Sortie des pièces", card: "Sortie du magasin",
-        soon: "La sortie des pièces du magasin arrivera prochainement.",
-        to: "au contrôle qualité",
+        slug: "sortie-pieces", title: "Sortie des pièces", card: "Pièces à sortir du magasin",
+        stock: "issue", to: "au contrôle qualité",
     },
     CONTROLE_QUALITE_PDR: {
         slug: "controle-qualite", title: "Contrôle qualité des pièces", card: "Contrôle des pièces",

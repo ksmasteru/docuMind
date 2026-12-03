@@ -361,7 +361,7 @@
               <div class="who" th:text="${dossier.signatures[j].name != null ? dossier.signatures[j].name : '—'}">Hicham</div>
               <div class="when" th:text="${dossier.signatures[j].date != null ? 'Le ' + dossier.signatures[j].date : 'Date :'}">Le 08/11/2026</div>
             </div>
-            <div class="sign">Signature</div>
+            <th:block th:replace="~{expertise/parts :: sign(${dossier.signatures[j].image})}"></th:block>
           </div>
         </td>
       </tr>

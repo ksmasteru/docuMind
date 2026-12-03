@@ -1,0 +1,114 @@
+{
+  "title": "Checklist du pont roulant",
+  "type": "INSPECTION",
+  "instructions": "L'opérateur inspecte le pont roulant avant de commencer les travaux : une checklist par jour. Un point critique noté « Mauvais » demande un commentaire et rend la checklist non conforme.",
+  "fillRoles": [
+    "USER",
+    "MANAGER",
+    "WORKSHOP_LEAD",
+    "HSE"
+  ],
+  "readRoles": [
+    "HSE",
+    "WORKSHOP_LEAD",
+    "MANAGER"
+  ],
+  "items": [
+    {
+      "labelFr": "Affichage de la charge MAX",
+      "labelAr": "عرض الحمولة القصوى",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Boîte de commande (signe d'usure, propreté, etc.)",
+      "labelAr": "صندوق التحكم (علامات الاهتراء، النظافة، إلخ)",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Linguet de sécurité du crochet",
+      "labelAr": "لسان الأمان للخطاف",
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Câble de levage (enroulement, signes d'usure, etc.)",
+      "labelAr": "كابل الرفع (لف، علامات الاهتراء، إلخ)",
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Moufle d'accrochage et crochet (signes d'usure, de déformation, etc.)",
+      "labelAr": "حلقة الارتباط والخطاف (علامات الاهتراء، التشوه، إلخ)",
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Poulies : alignement des câbles, guide-câble, brins morts, signes d'usure dans la gorge de la poulie",
+      "labelAr": "البكرات: توجيه الكابلات، وموجهات الكابلات، والخيوط المعطلة، وعلامات التآكل في أخدود البكرة",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Accessoires de levage et d'accrochage (élingues, manilles, pinces de levage, etc.)",
+      "labelAr": "أدوات رفع وتعليق (الحزمة الرفع، الأشكال، مشابك الرفع، إلخ)",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Avertisseur sonore",
+      "labelAr": "جهاز التنبيه الصوتي",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Bouton d'arrêt d'urgence",
+      "labelAr": "زر التوقف الطارئ",
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Mouvements du pont roulant",
+      "labelAr": "حركة الرافعة الجسرية",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Freins du pont roulant",
+      "labelAr": "فرامل الرافعة الجسرية",
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Fin de course de levage",
+      "labelAr": "نهاية الرفع",
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Fin de course au sol",
+      "labelAr": "نهاية الحركة على الأرض",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Bruits inhabituels, vibrations, etc.",
+      "labelAr": "أصوات غير عادية، اهتزازات، إلخ",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Réducteur de vitesse, limiteur de charge, dispositif anticollision, etc.",
+      "labelAr": "مقلل السرعة، محدد الحمل، جهاز منع التصادم، إلخ",
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Bon alignement du câble sur la poulie",
+      "labelAr": "توجيه جيد للكابل على البكرة",
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    }
+  ]
+}

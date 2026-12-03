@@ -1,8 +1,11 @@
 package com.docuMind.backend.model;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 
 import org.hibernate.annotations.Immutable;
+import org.springframework.data.domain.DomainEvents;
 
 import com.docuMind.backend.model.enums.InterventionAction;
 import com.docuMind.backend.model.enums.StepStatus;
@@ -59,6 +62,11 @@ public class InterventionEvent {
     @Column(nullable = false) // set by the server: the workshop pages are web only, no offline clock
     private Instant occurredAt;
 
+    // the signature (UserSignature) the actor had when he validated the step: the final file's
+    // « Validation du dossier » shows it. Stamped on VALIDATE rows only, null otherwise
+    @Column
+    private String signatureId;
+
     protected InterventionEvent() {} // for JPA
 
     public InterventionEvent(String interventionId, WorkshopStep step, InterventionAction action, String actorEmail,
@@ -74,6 +82,22 @@ public class InterventionEvent {
         this.occurredAt = occurredAt;
     }
 
+    // stamps the actor's signature on the row, before it is saved (@Immutable: never after); null: none
+    public InterventionEvent signedWith(String signatureId)
+    {
+        this.signatureId = signatureId;
+        return this;
+    }
+
+    // Spring Data publishes the row as an event each time it is saved (repository.save): NotificationService
+    // tells the role the intervention now waits for once the transaction commits. Not a getter: Jackson
+    // and JPA ignore it
+    @DomainEvents
+    public Collection<Object> published()
+    {
+        return List.of(this);
+    }
+
     public String getId()                   { return id; }
     public String getInterventionId()       { return interventionId; }
     public WorkshopStep getStep()           { return step; }
@@ -83,4 +107,5 @@ public class InterventionEvent {
     public StepStatus getToStatus()         { return toStatus; }
     public String getComment()              { return comment; }
     public Instant getOccurredAt()          { return occurredAt; }
+    public String getSignatureId()          { return signatureId; }
 }

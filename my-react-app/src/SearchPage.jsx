@@ -11,16 +11,13 @@ export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [status, setStatus] = useState("idle"); // idle | loading | success | error
-  const [fullUrl, setFullUrl] = useState("");
   const abortControllerRef = useRef(null);
 
   useEffect(() => {
     const trimmed = query.trim();
-    setFullUrl("/api/v1/files/" + trimmed);
     if (!trimmed) {
       setResults([]);
       setStatus("idle");
-      setFullUrl("");
       // Cancel anything still in flight from a previous keystroke
       abortControllerRef.current?.abort();
       return;
@@ -35,8 +32,10 @@ export default function SearchPage() {
 
       setStatus("loading");
 
+      // the URL is built here from this keystroke's text: a state set in this effect would still hold
+      // the previous one when the request goes out (the search lagged one character behind)
       apiClient
-        .get(fullUrl, {})
+        .get("/api/v1/files/" + encodeURIComponent(trimmed), { signal: controller.signal })
         .then(({ data }) => {
           setResults(data);
           setStatus("success");

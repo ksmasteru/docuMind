@@ -25,4 +25,7 @@ public interface InterventionRepository extends JpaRepository<Intervention, Stri
     // the intervention a technician's task belongs to (its step 8 / 16), if any
     Optional<Intervention> findByTaskId(String taskId);
     boolean existsByTaskId(String taskId);
+
+    // a client's page: its interventions, newest first
+    List<Intervention> findByClientIdOrderByCreatedAtDesc(String clientId);
 }

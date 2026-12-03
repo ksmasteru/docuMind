@@ -5,7 +5,7 @@
 // For most roles this only hides links: a hidden page can still be opened by its URL, so the
 // backend has to refuse what a role may not do. Technicians and the workshop roles (LOCKED_ROLES) are also kept to
 // their own pages: App.jsx's ProtectedRoute sends any other URL back to their home page.
-import { Activity, Bell, ClipboardCheck, Siren, ClipboardList, Cpu, FileCheck, FileSearch, FileUp, House, LayoutDashboard, ListChecks, MessageSquareText, ShieldCheck, Users, Wrench } from "lucide-react";
+import { Activity, Bell, Building2, ClipboardCheck, Cog, Siren, ClipboardList, Cpu, FileCheck, FileSearch, FileUp, House, ScrollText, LayoutDashboard, ListChecks, MessageSquareText, ShieldCheck, Users, Warehouse, Wrench } from "lucide-react";
 
 // keyed by the `active` value each page passes to <Layout>
 // soon: shown in the sidebar as a coming page, not a link
@@ -15,6 +15,8 @@ export const NAV_LINKS = {
   alerts:      { to: "/alerts",       label: "Alertes",         icon: Bell },
   search:      { to: "/documents",    label: "Documents",       icon: FileSearch },
   upload:      { to: "/upload",       label: "Importer",        icon: FileUp },
+  // every pump model's spec sheet, kept up to date by the admin (SpecSheets.jsx, plan_pump_manuals.md §7)
+  specs:       { to: "/fiches",       label: "Fiches techniques", icon: ScrollText },
   ask:         { to: "/ask",          label: "Assistant",       icon: MessageSquareText },
   tasks:       { to: "/tasks",        label: "Tâches",          icon: ListChecks },
   forms:       { to: "/forms",        label: "Formulaires",     icon: ClipboardCheck },
@@ -28,25 +30,33 @@ export const NAV_LINKS = {
   home:        { to: "/accueil",      label: "Accueil",         icon: House },
   // the technician's alerts: his site's, to check on the spot, and the faults he reports (FieldAlerts.jsx)
   fieldAlerts: { to: "/terrain",      label: "Alertes",         icon: Siren },
+  // the registered clients and pumps (Clients.jsx, Equipments.jsx), and the spare parts (Stock.jsx)
+  clients:     { to: "/clients",      label: "Clients",         icon: Building2 },
+  equipments:  { to: "/equipements",  label: "Équipements",     icon: Cog },
+  stock:       { to: "/magasin",      label: "Magasin",         icon: Warehouse },
 };
 
 export const ROLE_TABS = {
-  MANAGER: ["dashboard", "pumps", "alerts", "technicians", "orders", "review", "forms", "controls", "search", "ask"],
-  ADMIN: ["upload", "search", "ask"],
+  // no « Formulaires »: a manager orders and reviews reports, he has none to fill (plan_manager_forms_tab.md)
+  MANAGER: ["dashboard", "pumps", "equipments", "alerts", "clients", "technicians", "orders", "review", "controls", "search", "specs", "ask"],
+  ADMIN: ["upload", "search", "specs", "ask"],
   // technicians fill in forms, follow their tasks and look things up in the manuals
   // and check the alerts of their site, or report a fault the twin did not see
-  USER: ["forms", "tasks", "fieldAlerts", "controls", "ask", "search"],
+  USER: ["forms", "tasks", "fieldAlerts", "controls", "ask", "search", "specs"],
   // the workshop loop (fix_workshop.md): each role works its steps from its queue (Atelier). Every
   // PHOVA role also fills the quality forms (non-conformité, réclamations, dérogation) and finds them,
   // and what their role may read, in Fiches qualité
-  SALES: ["workshop", "forms", "controls"],
+  // Sales keeps the clients, and registers the pumps they send
+  SALES: ["workshop", "clients", "equipments", "forms", "controls"],
   BUSINESS_OPS: ["workshop", "forms", "controls"],
   CONTRACT_ADMIN: ["workshop", "forms", "controls"],
   // they also follow the interventions they worked on (Suivi), like the manager's Ordres
-  PROJECT_LEAD: ["workshop", "followup", "forms", "controls"],
-  WORKSHOP_LEAD: ["workshop", "followup", "forms", "controls"],
+  // the Chef de projet reads the pumps and the spare parts he puts in the devis
+  PROJECT_LEAD: ["workshop", "followup", "equipments", "stock", "forms", "controls", "specs"],
+  WORKSHOP_LEAD: ["workshop", "followup", "equipments", "forms", "controls", "specs"],
   HSE: ["workshop", "forms", "controls"],
-  STOREKEEPER: ["workshop", "forms", "controls"],
+  // the storekeeper keeps the spare parts (Magasin) and takes them out at step 13
+  STOREKEEPER: ["workshop", "stock", "forms", "controls"],
   // Quality also fills the control sheets (Formulaires) and reads every one sent (Contrôles)
   QUALITY: ["workshop", "forms", "controls"],
   BILLING: ["workshop", "forms", "controls"],
@@ -61,10 +71,11 @@ export const SIDEBAR_ROLES = ["MANAGER"];
 // how the sidebar groups a role's links; a link outside every section is left out
 export const NAV_SECTIONS = [
   { title: "Vue d'ensemble", pages: ["dashboard"] },
-  { title: "Parc",           pages: ["pumps", "alerts"] },
+  { title: "Parc",           pages: ["pumps", "equipments", "alerts"] },
+  { title: "Clients",        pages: ["clients"] },
   { title: "Maintenance",    pages: ["technicians", "orders", "review", "tasks", "forms"] },
   { title: "Qualité",        pages: ["controls"] },
-  { title: "Documentation",  pages: ["search", "ask", "upload"] },
+  { title: "Documentation",  pages: ["search", "specs", "ask", "upload"] },
 ];
 
 // an unknown role gets the technician's links, the smallest set

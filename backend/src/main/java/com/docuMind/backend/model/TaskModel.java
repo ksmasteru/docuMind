@@ -136,6 +136,11 @@ public class TaskModel {
     @Column
     private String latestSubmissionId;
 
+    // an expertise report's « Informations générales », filled in by the manager when he sends the task:
+    // JSON { itemId: value } (TaskService.normalizePrefill). The technician's form opens with them, read-only
+    @Column(columnDefinition = "TEXT")
+    private String prefill;
+
     @Column // when the task reached APPROVED, REJECTED or CANCELED
     private Instant closedAt;
 
@@ -209,6 +214,9 @@ public class TaskModel {
     public void setSubmittedAt(Instant submittedAt)     { this.submittedAt = submittedAt; }
     public String getLatestSubmissionId()               { return latestSubmissionId; }
     public void setLatestSubmissionId(String latestSubmissionId) { this.latestSubmissionId = latestSubmissionId; }
+
+    public String getPrefill()                          { return prefill; }
+    public void setPrefill(String prefill)              { this.prefill = prefill; }
     public Instant getClosedAt()                        { return closedAt; }
     public void setClosedAt(Instant closedAt)           { this.closedAt = closedAt; }
     public Instant getUpdatedAt()                       { return updatedAt; }

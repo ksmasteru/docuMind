@@ -38,9 +38,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 //                   remark: true (a remark beside the choice, in the answer's comment)
 //   MULTI_CHOICE    choices: [..] (required), allowOther, exclusive: "Bon état" (excludes every other finding),
 //                   checks: true (boxes to tick, not findings: the PDF gives the card no « Anomalies » state)
-//   MEASURE         unit: "mm", drawing: "/expertise/x.png", maxReadings (default 50)
+//   MEASURE         unit: "mm", drawing: "/expertise/x.png", maxReadings (default 50; 1: one value, « Valeur max »)
 //                   answer { readings: [..], out: true }: out, the technician marked the measure « hors tolérance »
 //                   (option A of the tolerances: no limit is stored yet; the flag is the technician's judgement)
+//                   answer { readings: [], na: true }: « NA », the measure doesn't apply (any measure)
+//   every type      required: true   the report can't be sent with it blank
 //   IMAGE           maxPhotos (default 30 on v2 forms, 4 on the others), photoComments: true
 //   PARTS_SUMMARY   recommendations / decisions / remarks: [..] (required): each column's suggestions
 //   TABLE           columns: [{ key, label, type, … }] (required), maxRows (default 200), rows: n (empty rows shown)
@@ -113,6 +115,8 @@ public class StructuredAnswers {
             throw new InvalidFormException("item " + position + ": options must be an object");
 
         optionalString(options, "group", position);
+        // a field the report can't be sent without (SubmissionService refuses it blank)
+        optionalBoolean(options, "required", position);
         String meta = optionalString(options, "meta", position);
         if (meta != null && !meta.equals("equipment") && !meta.equals("inspectionDate"))
             throw new InvalidFormException("item " + position + ": meta is \"equipment\" or \"inspectionDate\"");
@@ -255,7 +259,21 @@ public class StructuredAnswers {
             case MEASURE -> {
                 JsonNode answer = readAnswer(raw, where);
                 JsonNode readings = answer.get("readings");
-                if (readings == null || readings.isNull() || (readings.isArray() && readings.isEmpty()))
+                boolean noReadings = readings == null || readings.isNull() || (readings.isArray() && readings.isEmpty());
+                // « NA »: the measure doesn't apply to this pump; it counts as answered, with no value
+                JsonNode na = answer.get("na");
+                if (na != null && !na.isNull() && !na.isBoolean())
+                    throw new InvalidResponseException(where + "na is true or false");
+                if (na != null && na.asBoolean(false))
+                {
+                    if (!noReadings)
+                        throw new InvalidResponseException(where + "a measure marked NA has no readings");
+                    ObjectNode stored = mapper.createObjectNode();
+                    stored.putArray("readings");
+                    stored.put("na", true);
+                    yield new Normalized(write(stored), false, List.of());
+                }
+                if (noReadings)
                     yield new Normalized(null, false, List.of());
                 if (!readings.isArray())
                     throw new InvalidResponseException(where + "readings is a list of numbers");
@@ -536,6 +554,77 @@ public class StructuredAnswers {
         return write(out);
     }
 
+    // ===================================================================== parts renamed in the form
+
+    // the rubriques whose pages are parts of the pump, and may be renamed (not the seal's identification)
+    public static final List<String> RENAMABLE = List.of("Inspection des pièces", "Garniture mécanique");
+    private static final int MAX_PART_NAME = 80;
+
+    // "Inspection des pièces > Corps de pompe : Photos" → "Inspection des pièces > Corps de pompe"; null for a
+    // label that isn't a part's page
+    public static String partPage(String label)
+    {
+        if (label == null) return null;
+        int at = label.indexOf(" : ");
+        String head = (at == -1 ? label : label.substring(0, at)).strip();
+        int sub = head.indexOf(" > ");
+        if (sub == -1) return null;
+        String rubrique = head.substring(0, sub).strip();
+        String page = head.substring(sub + 3).strip();
+        if (!RENAMABLE.contains(rubrique) || page.equalsIgnoreCase("Identification")) return null;
+        return rubrique + " > " + page;
+    }
+
+    // The parts renamed in the form, checked: each names a part's page of this form, and its new name is
+    // short and not blank. As JSON for CheckListSubmission.partNames; null when none is renamed
+    public String normalizePartNames(java.util.Map<String, String> names, List<CheckListItem> questions)
+    {
+        if (names == null || names.isEmpty())
+            return null;
+        Set<String> pages = new LinkedHashSet<>();
+        questions.forEach(q -> { String p = partPage(q.getLabelFr()); if (p != null) pages.add(p); });
+        ObjectNode out = mapper.createObjectNode();
+        for (var e : names.entrySet())
+        {
+            String page = e.getKey() == null ? null : e.getKey().strip();
+            String name = e.getValue() == null ? null : e.getValue().strip();
+            if (page == null || !pages.contains(page))
+                throw new InvalidResponseException("renamed part: « " + e.getKey() + " » isn't a part of this form");
+            if (name == null || name.isEmpty())
+                continue;
+            if (name.length() > MAX_PART_NAME)
+                throw new InvalidResponseException("renamed part « " + page + " »: at most " + MAX_PART_NAME + " characters");
+            if (name.contains(" : ") || name.contains(" > "))
+                throw new InvalidResponseException("renamed part « " + page + " »: « : » and « > » can't be in a name");
+            // the same name as the form's: nothing renamed
+            if (!name.equals(page.substring(page.indexOf(" > ") + 3)))
+                out.put(page, name);
+        }
+        return out.isEmpty() ? null : write(out);
+    }
+
+    // the saved renames, page → new name; empty when none
+    public java.util.Map<String, String> readPartNames(String json)
+    {
+        java.util.Map<String, String> names = new java.util.LinkedHashMap<>();
+        if (json == null || json.isBlank())
+            return names;
+        readOptions(json).fields().forEachRemaining(e -> names.put(e.getKey(), e.getValue().asText()));
+        return names;
+    }
+
+    // a question's label with its part renamed: "Inspection des pièces > Corps de pompe : Photos" →
+    // "Inspection des pièces > Corps de volute : Photos"; the label itself when its part isn't renamed
+    public static String renamed(String label, java.util.Map<String, String> names)
+    {
+        String page = partPage(label);
+        if (page == null || names == null || !names.containsKey(page))
+            return label;
+        String rubrique = page.substring(0, page.indexOf(" > "));
+        int at = label.indexOf(" : ");
+        return rubrique + " > " + names.get(page) + (at == -1 ? "" : label.substring(at));
+    }
+
     public record ExtraPartData(String name, List<PhotoRef> photos, String findings, String comment, String recommendation) {}
 
     // the saved added parts, readable (findings and recommendation as text)
@@ -585,6 +674,8 @@ public class StructuredAnswers {
                     empty.put("unit", options.path("unit").asText(null));
                     empty.put("drawing", options.path("drawing").asText(null));
                     empty.put("group", options.path("group").asText(null));
+                    empty.put("maxReadings", options.path("maxReadings").asInt(MAX_READINGS));
+                    empty.put("na", false);
                     yield new Readable(null, empty);
                 }
                 case TABLE -> new Readable(null, tableData(mapper.createObjectNode().putArray("rows"), options));
@@ -624,8 +715,13 @@ public class StructuredAnswers {
                 answer.put("unit", unit);
                 answer.put("drawing", options.path("drawing").asText(null));
                 answer.put("group", options.path("group").asText(null));
+                answer.put("maxReadings", options.path("maxReadings").asInt(MAX_READINGS));
+                boolean na = answer.path("na").asBoolean(false);
+                answer.put("na", na);
                 boolean out = answer.path("out").asBoolean(false);
                 answer.put("out", out);
+                if (na)
+                    yield new Readable("NA", answer);
                 String suffix = unit == null ? "" : " " + unit;
                 String list = String.join(" / ", readings.stream().map(StructuredAnswers::french).toList());
                 yield new Readable(readings.isEmpty() ? null

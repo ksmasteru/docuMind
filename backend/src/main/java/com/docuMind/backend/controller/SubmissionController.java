@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -87,6 +88,41 @@ public class SubmissionController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // GET /api/v1/submissions/{id}/manage — what the review page needs to manage the report: its PDF name, and
+    // whether the manager may rewrite it (« Modifier le rapport »). Same access as the report
+    @GetMapping("/{id}/manage")
+    public ResponseEntity<com.docuMind.backend.model.ManagedReport> manage(@PathVariable String id, Authentication authentication)
+    {
+        return ResponseEntity.ok(submissionService.manageInfo(id, authentication.getName()));
+    }
+
+    // PUT /api/v1/submissions/{id}/pdf-name { name } — the name the manager gives the downloadable PDF
+    // (blank: the default one). 200 { pdfName }; 403 for anyone but a manager who may read it
+    @PutMapping("/{id}/pdf-name")
+    public ResponseEntity<java.util.Map<String, String>> renamePdf(@PathVariable String id, @RequestBody java.util.Map<String, String> body,
+                                                                   Authentication authentication)
+    {
+        String name = submissionService.renamePdf(id, body == null ? null : body.get("name"), authentication.getName());
+        return ResponseEntity.ok(java.util.Map.of("pdfName", name));
+    }
+
+    // GET /api/v1/submissions/{id}/edit — the report as stored, for the manager's form (« Modifier le rapport »)
+    @GetMapping("/{id}/edit")
+    public ResponseEntity<com.docuMind.backend.model.EditableReport> editData(@PathVariable String id, Authentication authentication)
+    {
+        return ResponseEntity.ok(submissionService.editData(id, authentication.getName()));
+    }
+
+    // POST /api/v1/submissions/{id}/edit — the manager's version of the report: a new version, the technician's
+    // kept as it was. 201 { id, status } of the new version
+    @PostMapping("/{id}/edit")
+    public ResponseEntity<SubmissionResponse> edit(@PathVariable String id, @Valid @RequestBody SubmissionRequest request,
+                                                   Authentication authentication)
+    {
+        SubmissionResponse response = submissionService.editSubmission(id, request, authentication.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
     // GET /api/v1/submissions/shared — the reports the caller's role may read because their form says so
     // (the control sheets, for Quality, Sales and the workshop leads), newest first. Empty for other roles
     @GetMapping("/shared")
@@ -112,9 +148,9 @@ public class SubmissionController {
     {
         SubmissionReport report = submissionService.getReport(id, authentication.getName());
         byte[] pdf = pdfOf(report, id);
-        // fileName() is plain ASCII, so a simple filename="…" is enough for every client
+        // the name the manager gave it, or the default one; accents allowed (RFC 5987 filename*)
         ContentDisposition disposition = ContentDisposition.attachment()
-                .filename(fileName(report))
+                .filename(submissionService.pdfFileName(id), java.nio.charset.StandardCharsets.UTF_8)
                 .build();
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)

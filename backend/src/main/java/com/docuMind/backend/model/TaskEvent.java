@@ -1,9 +1,12 @@
 package com.docuMind.backend.model;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.Immutable;
+import org.springframework.data.domain.DomainEvents;
 
 import com.docuMind.backend.model.enums.EventType;
 import com.docuMind.backend.model.enums.StatusReason;
@@ -77,6 +80,11 @@ public class TaskEvent {
     @Column(nullable = false, updatable = false) // when the server received it
     private Instant receivedAt;
 
+    // the signature (UserSignature) the actor had when he approved a report, stamped on the APPROVED row
+    // only: the PDF's « Visa » shows it, and a signature drawn later never changes it. Null otherwise
+    @Column
+    private String signatureId;
+
     protected TaskEvent() {} // for JPA
 
     private TaskEvent(String taskId, String equipmentId, EventType eventType, String actorEmail,
@@ -118,6 +126,26 @@ public class TaskEvent {
                 status, status, null, comment, null, null, occurredAt);
     }
 
+    // the manager rewrote the report (a new version); the status doesn't change
+    public static TaskEvent edited(String taskId, String equipmentId, String actorEmail, TaskStatus status,
+                                   String comment, Instant occurredAt) {
+        return new TaskEvent(taskId, equipmentId, EventType.EDITED, actorEmail,
+                status, status, null, comment, null, null, occurredAt);
+    }
+
+    // stamps the actor's signature on the row, before it is saved (@Immutable: never after); null: none
+    public TaskEvent signedWith(String signatureId) {
+        this.signatureId = signatureId;
+        return this;
+    }
+
+    // Spring Data publishes the row as an event each time it is saved (repository.save): NotificationService
+    // tells the people concerned once the transaction commits. Not a getter: Jackson and JPA ignore it
+    @DomainEvents
+    public Collection<Object> published() {
+        return List.of(this);
+    }
+
     public String getId()                       { return id; }
     public String getTaskId()                   { return taskId; }
     public String getEquipmentId()              { return equipmentId; }
@@ -131,4 +159,5 @@ public class TaskEvent {
     public String getNewTechnicianEmail()          { return newTechnicianEmail; }
     public Instant getOccurredAt()              { return occurredAt; }
     public Instant getReceivedAt()              { return receivedAt; }
+    public String getSignatureId()              { return signatureId; }
 }

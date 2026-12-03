@@ -55,6 +55,10 @@ public class User implements UserDetails {
     @JoinColumn(name = "manager_id")
     private User manager;
 
+    // his current signature (UserSignature), drawn in « Mon compte »; null: he hasn't drawn one
+    @Column
+    private String signatureId;
+
     public User() {}
 
     public User(String name, String email, String password, UserRole role) {
@@ -92,6 +96,8 @@ public class User implements UserDetails {
     public void setWorksite(String worksite) { this.worksite = worksite; }
     public String getFirstName() { return firstName; }
     public String getLastName()  { return lastName; }
+    public String getSignatureId()    { return signatureId; }
+    public void setSignatureId(String signatureId) { this.signatureId = signatureId; }
     public String getPasswordSetBy()  { return passwordSetBy; }
     public Instant getPasswordSetAt() { return passwordSetAt; }
 

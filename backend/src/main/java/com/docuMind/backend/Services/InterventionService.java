@@ -63,13 +63,23 @@ public class InterventionService {
     private final CheckListTemplateRepository checkListTemplateRepository;
     // the reports of the intervention's tasks, for its page
     private final SubmissionRepository submissionRepository;
+    // the registered clients and pumps: the request's client (plan_notifications_registry_stock_signatures.md, §3)
+    private final RegistryService registryService;
+    // the spare parts: reserved at step 11, taken out at step 13, given back on a cancel (§4)
+    private final StockService stockService;
+    // the validator's signature, stamped on each validated step: the final dossier shows them (§6)
+    private final SignatureService signatureService;
 
     private static final String EXPERTISE_TITLE_PREFIX = "rapport d'expertise";
 
     public InterventionService(InterventionRepository interventionRepository,
         InterventionEventRepository interventionEventRepository, TaskService taskService, TaskRepository taskRepository,
-        CheckListTemplateRepository checkListTemplateRepository, SubmissionRepository submissionRepository)
+        CheckListTemplateRepository checkListTemplateRepository, SubmissionRepository submissionRepository,
+        RegistryService registryService, StockService stockService, SignatureService signatureService)
     {
+        this.signatureService = signatureService;
+        this.registryService = registryService;
+        this.stockService = stockService;
         this.submissionRepository = submissionRepository;
         this.interventionRepository = interventionRepository;
         this.interventionEventRepository = interventionEventRepository;
@@ -94,7 +104,13 @@ public class InterventionService {
             sales ? InterventionOrigin.CLIENT : InterventionOrigin.ALERT,
             sales ? null : request.alertNumber(),
             caller.getName(), request.equipmentId().trim(), request.fault().trim(), request.urgent());
-        intervention.setClient(clean(request.client()));
+        applyClient(intervention, request.clientId(), request.client());
+        // a registered pump knows its client: Sales finds it filled in
+        if (intervention.getClient() == null)
+            registryService.clientOfPump(intervention.getEquipmentId()).ifPresent(client -> {
+                intervention.setClientId(client.getId());
+                intervention.setClient(client.getName());
+            });
         intervention.setCustomerOrderNumber(clean(request.customerOrderNumber()));
 
         if (sales)
@@ -161,7 +177,8 @@ public class InterventionService {
         TaskModel task = intervention.getTaskId() == null ? null : taskRepository.findById(intervention.getTaskId()).orElse(null);
         return InterventionDetails.from(intervention, events, availableActions(intervention, email, role),
                 canEditRequest(intervention, email), canAssign(intervention, email, role),
-                role == UserRole.PROJECT_LEAD && QuoteService.canQuote(intervention, email), task, workshopTasks(interventionId));
+                role == UserRole.PROJECT_LEAD && QuoteService.canQuote(intervention, email), task, workshopTasks(interventionId),
+                registryService.client(intervention.getClientId()).orElse(null));
     }
 
     // every task of the intervention with its reports (two queries, whatever the number of tasks)
@@ -189,10 +206,27 @@ public class InterventionService {
         intervention.setEquipmentId(request.equipmentId().trim());
         intervention.setFault(request.fault().trim());
         intervention.setUrgent(request.urgent());
-        intervention.setClient(clean(request.client()));
+        applyClient(intervention, request.clientId(), request.client());
         intervention.setCustomerOrderNumber(clean(request.customerOrderNumber()));
 
         interventionRepository.save(intervention);
+    }
+
+    // the request's client: a registered one (its name is copied too, so the reports and the dossier read
+    // it as before), else the name as typed
+    private void applyClient(Intervention intervention, String clientId, String typedName)
+    {
+        String id = clean(clientId);
+        if (id == null)
+        {
+            intervention.setClientId(null);
+            intervention.setClient(clean(typedName));
+            return;
+        }
+        var client = registryService.client(id)
+            .orElseThrow(() -> new InvalidInterventionException("no client with id " + id));
+        intervention.setClientId(client.getId());
+        intervention.setClient(client.getName());
     }
 
     // one button pressed on the current step. Returns the event's id, like TaskService
@@ -231,6 +265,12 @@ public class InterventionService {
                 // step 10 hands the devis to Sales: there has to be one, validated on the devis page
                 if (step == WorkshopStep.VALIDER_BESOINS_DEVIS && intervention.getQuoteId() == null)
                     throw new InvalidInterventionException("L'étape " + step.number() + " ne peut pas être validée avant que le devis soit rempli et validé.");
+                // the client accepted the devis: its parts of the store are held for this intervention
+                if (step == WorkshopStep.ACCORD_DEVIS)
+                    stockService.reserveFor(intervention, email);
+                // « Sortie des pièces »: they leave the store; refused (409) while one is short
+                if (step == WorkshopStep.SORTIE_PIECES)
+                    stockService.issueFor(intervention, email);
 
                 // the review of the technician's report (9 / 17): validating it approves the task
                 if (reviewsTask(step))
@@ -270,6 +310,8 @@ public class InterventionService {
             case CANCEL -> {
                 if (cleanComment == null)
                     throw new CommentRequiredException("a comment is required to cancel the intervention");
+                // what it held of the store goes back to the available stock
+                stockService.releaseFor(intervention);
                 intervention.setStatus(InterventionStatus.ANNULEE);
                 intervention.setStatusComment(cleanComment);
                 intervention.setClosedAt(now);
@@ -280,8 +322,10 @@ public class InterventionService {
         }
 
         interventionRepository.save(intervention);
+        // a validated step is signed with the validator's signature of today
         InterventionEvent saved = interventionEventRepository.save(new InterventionEvent(interventionId, step, action,
-                email, fromStatus, toStatus, cleanComment, now));
+                email, fromStatus, toStatus, cleanComment, now)
+                .signedWith(action == InterventionAction.VALIDATE ? signatureService.currentId(email) : null));
         return saved.getId();
     }
 
@@ -360,7 +404,7 @@ public class InterventionService {
         // createNewTask checks the technician's role and the form; the manager is the Workshop Lead
         String taskId = taskService.createNewTask(new TaskCreationDto(order.title().strip(), order.taskType(),
                 order.technicianEmail().strip(), intervention.getEquipmentId(), clean(order.instructions()),
-                order.dueDate(), order.priority(), order.templateId().strip()), caller);
+                order.dueDate(), order.priority(), order.templateId().strip(), null), caller);
 
         // the task belongs to the intervention's next step (8 / 16), for good: the intervention's taskId
         // moves on at step 15, this link doesn't
@@ -379,7 +423,8 @@ public class InterventionService {
         interventionRepository.save(intervention);
 
         interventionEventRepository.save(new InterventionEvent(interventionId, step, InterventionAction.VALIDATE,
-                email, fromStatus, StepStatus.VALIDE, "Tâche « " + order.title().strip() + " » assignée à " + technician, now));
+                email, fromStatus, StepStatus.VALIDE, "Tâche « " + order.title().strip() + " » assignée à " + technician, now)
+                .signedWith(signatureService.currentId(email)));
         return taskId;
     }
 

@@ -10,13 +10,15 @@
 // can link to a pump.
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Activity, BookOpen, Camera, ClipboardPlus, Cpu, History, Search, Wrench } from "lucide-react";
+import { Activity, BookOpen, Camera, ClipboardPlus, Cpu, FileText, History, Search, Wrench } from "lucide-react";
 import Layout from "./Layout";
 import { apiClient } from "./apiClient";
 import { NOMINAL_FLOW, SITES, effectiveState, useFleet } from "./fleetSimulator";
 import { PUMP_STATES, SEVERITY, pumpPhoto } from "./pumpStates";
 import { DocumentationPanel, InterventionsPanel, MeasuresPanel } from "./PumpPanels";
 import { HistoryPanel } from "./PumpHistory";
+import { PumpRecordPanel } from "./PumpRecord";
+import { ModelSpecSheet } from "./SpecSheetCard";
 import { SimulatedBadge } from "./managerUi";
 import { openIssueFor, useAlertIssues } from "./alertStore";
 import { ago, newOrderRoute, plural, serverMessage } from "./managerUtils";
@@ -27,6 +29,9 @@ const ACTIONS = [
     { key: "interventions", label: "Interventions", icon: Wrench },
     { key: "historique",    label: "Historique",    icon: History },
     { key: "documentation", label: "Documentation", icon: BookOpen },
+    // what is registered about it: client, serial number, running hours (PumpRecord.jsx), then its model's spec
+    // sheet (SpecSheetCard.jsx, plan_pump_manuals.md §7)
+    { key: "fiche",         label: "Fiche",         icon: FileText },
 ];
 
 const paneClass = "rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800";
@@ -188,7 +193,7 @@ function PumpSummary({ pump, state, alerts, now, action, onAction, onNewOrder })
                 </div>
             </div>
 
-            <div role="tablist" aria-label="Actions sur la pompe" className="grid grid-cols-4 gap-2">
+            <div role="tablist" aria-label="Actions sur la pompe" className="grid grid-cols-5 gap-2">
                 {ACTIONS.map(({ key, label, icon: Icon }) => {
                     const active = action === key;
                     return (
@@ -300,6 +305,14 @@ const Pumps = () => {
                             )}
                             {action === "historique" && <HistoryPanel key={pump.pumpId} pump={pump} />}
                             {action === "documentation" && <DocumentationPanel pump={pump} />}
+                            {action === "fiche" && (
+                                <div className="space-y-6">
+                                    <PumpRecordPanel key={pump.pumpId} pump={pump} />
+                                    <div className="border-t border-border pt-5">
+                                        <ModelSpecSheet model={pump.model} />
+                                    </div>
+                                </div>
+                            )}
                         </section>
                     </>
                 )}

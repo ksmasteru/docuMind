@@ -6,7 +6,9 @@
 //
 //   quote   ← GET /api/v1/quotes/:quoteId          (QuoteDetails: lines, canEdit)
 //   details ← GET /api/v1/interventions/:id        (the démontage report: its tasks, latestReportOf)
-//   save    → PUT /api/v1/quotes/:quoteId/lines    ({ lines: [{ designation, quantity, unitPrice }], vatApplicable } → QuoteDetails)
+//   save    → PUT /api/v1/quotes/:quoteId/lines    ({ lines: [{ designation, quantity, unitPrice, partId }], vatApplicable } → QuoteDetails)
+//   parts   ← GET /api/v1/stock/parts              (the store's catalogue: a line picked from it names its part, its price
+//                                                    fills the line, and the part is reserved once the client accepts)
 //   report  → /atelier/:id/rapport/:submissionId, in a new tab   (the list being typed stays here)
 import Layout from "./Layout";
 import { useEffect, useRef, useState } from "react";
@@ -16,6 +18,11 @@ import { apiClient } from "./apiClient";
 import { Card, ErrorBanner, ListSkeleton, Notice } from "./managerUi";
 import { formatDateTime, serverMessage } from "./managerUtils";
 import { QUOTE_STATUS, inputClass, latestReportOf } from "./workshopUtils";
+import { useList } from "./registry";
+
+// a part of the store as the designation field offers it
+const optionOf = (part) => `${part.reference} · ${part.designation}`;
+const typedPrice = (price) => (price === null || price === undefined ? "" : Number(price).toFixed(2).replace(".", ","));
 
 // "1 234,50 MAD"
 const money = new Intl.NumberFormat("fr-MA", { style: "currency", currency: "MAD" });
@@ -40,10 +47,12 @@ const rowsOf = (quote) => quote.lines.map((line) => ({
     key: line.id,
     designation: line.designation,
     quantity: String(line.quantity),
-    unitPrice: line.unitPrice === null || line.unitPrice === undefined ? "" : Number(line.unitPrice).toFixed(2).replace(".", ","),
+    unitPrice: typedPrice(line.unitPrice),
+    partId: line.partId ?? null,
 }));
 const sameRows = (a, b) => a.length === b.length
-    && a.every((row, i) => row.designation === b[i].designation && row.quantity === b[i].quantity && row.unitPrice === b[i].unitPrice);
+    && a.every((row, i) => row.designation === b[i].designation && row.quantity === b[i].quantity && row.unitPrice === b[i].unitPrice
+        && row.partId === b[i].partId);
 
 const WorkshopQuote = () => {
     const { id, quoteId } = useParams();
@@ -59,6 +68,8 @@ const WorkshopQuote = () => {
     const [errors, setErrors] = useState([]);
     const [notice, setNotice] = useState(null);
     const nextKey = useRef(0);
+    // the store's catalogue; empty when it can't be read (the lines are then typed freely)
+    const { data: parts } = useList("/api/v1/stock/parts");
 
     // attempt: bumped by Retry to run this again
     useEffect(() => {
@@ -84,11 +95,24 @@ const WorkshopQuote = () => {
         load();
     }, [id, quoteId, attempt]);
 
-    const newRow = () => ({ key: `new-${nextKey.current++}`, designation: "", quantity: "1", unitPrice: "" });
+    const newRow = () => ({ key: `new-${nextKey.current++}`, designation: "", quantity: "1", unitPrice: "", partId: null });
     const addRow = () => setRows((current) => [...current, newRow()]);
     const removeRow = (key) => setRows((current) => current.filter((row) => row.key !== key));
     const changeRow = (key, field) => (e) =>
         setRows((current) => current.map((row) => row.key === key ? { ...row, [field]: e.target.value } : row));
+    // a part picked from the catalogue names it, and its price fills an empty one; typing past its name
+    // makes the line a free one again
+    const changeDesignation = (key) => (e) => {
+        const value = e.target.value;
+        const picked = parts?.find((part) => optionOf(part) === value);
+        setRows((current) => current.map((row) => {
+            if (row.key !== key) return row;
+            if (picked) return { ...row, designation: picked.designation, partId: picked.id,
+                unitPrice: row.unitPrice.trim() ? row.unitPrice : typedPrice(picked.unitPrice) };
+            const linked = parts?.find((part) => part.id === row.partId);
+            return { ...row, designation: value, partId: linked && linked.designation === value ? row.partId : null };
+        }));
+    };
 
     // what's wrong before sending, in the page's words
     const problems = (list) => {
@@ -116,6 +140,7 @@ const WorkshopQuote = () => {
                     designation: row.designation.trim(),
                     quantity: Number(row.quantity),
                     unitPrice: (centsOf(row.unitPrice) / 100).toFixed(2),
+                    partId: row.partId,
                 })),
                 vatApplicable,
             });
@@ -210,9 +235,10 @@ const WorkshopQuote = () => {
 
             <Card title="Pièces à changer" subtitle={editable ? "Indiquez chaque pièce, sa quantité et son prix unitaire en MAD, puis validez." : null}>
                 {editable ? (
-                    <PartsEditor rows={rows} onChange={changeRow} onRemove={removeRow} disabled={sending} />
+                    <PartsEditor rows={rows} onChange={changeRow} onDesignation={changeDesignation} onRemove={removeRow}
+                        disabled={sending} parts={parts ?? []} />
                 ) : (
-                    <PartsList lines={quote.lines} />
+                    <PartsList lines={quote.lines} parts={parts ?? []} />
                 )}
 
                 {editable && (
@@ -279,7 +305,8 @@ const WorkshopQuote = () => {
 
 // the rows being typed: the part, how many, its unit price, the line's total and a bin.
 // From sm up one line per part; on a phone the part and its bin on top, quantity × price = total under it.
-const PartsEditor = ({ rows, onChange, onRemove, disabled }) => {
+// parts: the store's catalogue, offered in the part's field; a line that names one says what the store has
+const PartsEditor = ({ rows, onChange, onDesignation, onRemove, disabled, parts }) => {
     if (rows.length === 0)
         return (
             <p className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-center text-sm text-slate-500 dark:border-slate-600 dark:text-slate-400">
@@ -288,6 +315,9 @@ const PartsEditor = ({ rows, onChange, onRemove, disabled }) => {
         );
     return (
     <div>
+        <datalist id="store-parts">
+            {parts.map((part) => <option key={part.id} value={optionOf(part)}>{part.available} disponible{part.available > 1 ? "s" : ""}</option>)}
+        </datalist>
         <div className="hidden grid-cols-[1.5rem_1fr_5rem_7rem_7.5rem_2.25rem] gap-2 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 sm:grid dark:text-slate-400">
             <span>#</span><span>Pièce</span><span>Qté</span><span>Prix unit. (MAD)</span><span className="text-right">Total</span><span />
         </div>
@@ -298,9 +328,12 @@ const PartsEditor = ({ rows, onChange, onRemove, disabled }) => {
                 <li key={row.key}
                     className="grid grid-cols-[1.25rem_1fr_2.25rem] items-center gap-x-1.5 gap-y-2 rounded-xl border border-slate-200 p-2 sm:grid-cols-[1.5rem_1fr_5rem_7rem_7.5rem_2.25rem] sm:gap-2 sm:rounded-none sm:border-0 sm:p-0 dark:border-slate-700">
                     <span className="text-center text-sm tabular-nums text-slate-500 dark:text-slate-400">{i + 1}</span>
-                    <input value={row.designation} onChange={onChange(row.key, "designation")} disabled={disabled}
-                        placeholder="Ex. : garniture mécanique" aria-label={`Pièce ${i + 1}`}
-                        className={`${inputClass} mt-0`} />
+                    <div className="min-w-0">
+                        <input value={row.designation} onChange={onDesignation(row.key)} disabled={disabled}
+                            placeholder={parts.length ? "Pièce du magasin ou texte libre" : "Ex. : garniture mécanique"} aria-label={`Pièce ${i + 1}`}
+                            list="store-parts" className={`${inputClass} mt-0`} />
+                        <StoreNote part={parts.find((part) => part.id === row.partId)} linked={!!row.partId} quantity={Number(row.quantity)} />
+                    </div>
                     {/* phone: second line, under the part */}
                     <div className="col-span-3 col-start-1 row-start-2 grid grid-cols-[1.25rem_4rem_1fr_auto] items-center gap-1.5 sm:contents">
                         <span className="text-center text-xs text-slate-400 sm:hidden">×</span>
@@ -324,8 +357,20 @@ const PartsEditor = ({ rows, onChange, onRemove, disabled }) => {
     </div>)
 };
 
+// under a line: the store's part it names, and whether the store has enough of it
+const StoreNote = ({ part, linked, quantity }) => {
+    if (!linked) return null;
+    if (!part) return <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Pièce du magasin</p>;
+    const enough = part.available >= (quantity || 0);
+    return (
+        <p className={`mt-0.5 text-xs ${enough ? "text-slate-500 dark:text-slate-400" : "text-amber-700 dark:text-amber-400"}`}>
+            Magasin {part.reference} · {part.available} disponible{part.available > 1 ? "s" : ""}{enough ? "" : " : à commander"}
+        </p>
+    );
+};
+
 // the saved parts, read-only: quantity × unit price = line total
-const PartsList = ({ lines }) => {
+const PartsList = ({ lines, parts }) => {
     if (lines.length === 0)
         return <p className="text-sm text-slate-500 dark:text-slate-400">Aucune pièce enregistrée.</p>;
     return (
@@ -333,7 +378,14 @@ const PartsList = ({ lines }) => {
         {lines.map((line) => (
             <li key={line.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2 text-sm">
                 <span className="w-6 text-center tabular-nums text-slate-500 dark:text-slate-400">{line.position}</span>
-                <span className="min-w-0 flex-1 text-slate-800 dark:text-slate-200">{line.designation}</span>
+                <span className="min-w-0 flex-1 text-slate-800 dark:text-slate-200">
+                    {line.designation}
+                    {line.partId && (
+                        <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                            Magasin{parts.find((part) => part.id === line.partId) ? ` ${parts.find((part) => part.id === line.partId).reference}` : ""}
+                        </span>
+                    )}
+                </span>
                 <span className="tabular-nums text-slate-500 dark:text-slate-400">{line.quantity} × {formatMad(line.unitPrice)}</span>
                 <span className="w-28 text-right font-medium tabular-nums text-slate-800 dark:text-slate-200">{formatMad(line.lineTotal)}</span>
             </li>

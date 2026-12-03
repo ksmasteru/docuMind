@@ -13,6 +13,8 @@ public record InterventionRequestDto(
     boolean urgent,
 
     String client,
-    String customerOrderNumber
+    String customerOrderNumber,
+    // a registered Client (its name then replaces client); null: client is the name as typed
+    String clientId
 )
 {}

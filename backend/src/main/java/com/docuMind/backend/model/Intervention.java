@@ -63,8 +63,11 @@ public class Intervention {
     @Column(nullable = false)
     private boolean urgent = false;
 
-    @Column // filled by Sales
+    @Column // filled by Sales: the registered client's name (clientId), or a name as typed
     private String client;
+
+    @Column // the registered Client, null when the client was typed (or before clients were kept)
+    private String clientId;
 
     @Column // N° de commande client, filled by Sales; checked by the Contract Admin at step 3
     private String customerOrderNumber;
@@ -136,6 +139,8 @@ public class Intervention {
     public void setUrgent(boolean urgent)                   { this.urgent = urgent; }
     public String getClient()                               { return client; }
     public void setClient(String client)                    { this.client = client; }
+    public String getClientId()                             { return clientId; }
+    public void setClientId(String clientId)                { this.clientId = clientId; }
     public String getCustomerOrderNumber()                  { return customerOrderNumber; }
     public void setCustomerOrderNumber(String customerOrderNumber) { this.customerOrderNumber = customerOrderNumber; }
     public WorkshopStep getCurrentStep()                    { return currentStep; }

@@ -22,6 +22,8 @@ public record InterventionDetails(
     String fault,
     boolean urgent,
     String client,
+    String clientId,      // the registered client, null when its name was typed
+    String clientNumber,  // its « numéro client », null without a registered client
     String customerOrderNumber,
     InterventionStatus status,
     String statusComment,
@@ -47,11 +49,14 @@ public record InterventionDetails(
         }
     }
 
+    // signatureId: the validator's signature stamped on a VALIDATE, for the final dossier; null otherwise
     public record Event(Step step, InterventionAction action, String actorEmail,
-                        StepStatus fromStatus, StepStatus toStatus, String comment, Instant occurredAt) {
+                        StepStatus fromStatus, StepStatus toStatus, String comment, Instant occurredAt,
+                        String signatureId) {
         public static Event from(InterventionEvent event) {
             return new Event(Step.from(event.getStep()), event.getAction(), event.getActorEmail(),
-                    event.getFromStatus(), event.getToStatus(), event.getComment(), event.getOccurredAt());
+                    event.getFromStatus(), event.getToStatus(), event.getComment(), event.getOccurredAt(),
+                    event.getSignatureId());
         }
     }
 
@@ -89,9 +94,11 @@ public record InterventionDetails(
 
     public static InterventionDetails from(Intervention i, List<InterventionEvent> events,
                                            List<InterventionAction> availableActions, boolean canEditRequest,
-                                           boolean canAssign, boolean canQuote, TaskModel task, List<WorkshopTask> tasks) {
+                                           boolean canAssign, boolean canQuote, TaskModel task, List<WorkshopTask> tasks,
+                                           Client client) {
         return new InterventionDetails(i.getId(), number(i), i.getOrigin(), i.getAlertNumber(), i.getLaunchedBy(),
-                i.getEquipmentId(), i.getFault(), i.isUrgent(), i.getClient(), i.getCustomerOrderNumber(),
+                i.getEquipmentId(), i.getFault(), i.isUrgent(), i.getClient(), i.getClientId(),
+                client == null ? null : client.getNumber(), i.getCustomerOrderNumber(),
                 i.getStatus(), i.getStatusComment(), Step.from(i.getCurrentStep()),
                 i.getCurrentStep().next() == null ? null : Step.from(i.getCurrentStep().next()), i.getStepStatus(),
                 i.getStepAssignee(), i.getCreatedAt(), i.getClosedAt(), availableActions, canEditRequest,

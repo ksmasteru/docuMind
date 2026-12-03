@@ -20,6 +20,7 @@ import com.docuMind.backend.model.FormCreationDto.FormItem;
 import com.docuMind.backend.model.User;
 import com.docuMind.backend.model.enums.UserRole;
 import com.docuMind.backend.repository.CheckListTemplateRepository;
+import com.docuMind.backend.repository.TaskRepository;
 import com.docuMind.backend.repository.SubmissionRepository;
 import com.docuMind.backend.repository.UserRepository;
 import com.docuMind.backend.model.FormOptionsResponse;
@@ -36,11 +37,14 @@ public class CheckListTemplateService{
     private final StructuredAnswers structuredAnswers;
     // the caller's role: a form names the roles that may fill it (CheckListTemplate.fillRoles)
     private final UserRepository userRepository;
+    // a technician opens the form his own task asks for, whatever its fill roles (the manager assigns any report)
+    private final TaskRepository taskRepository;
 
     public CheckListTemplateService(CheckListTemplateRepository checkListTemplateRepository,
                                     SubmissionRepository submissionRepository, StructuredAnswers structuredAnswers,
-                                    UserRepository userRepository)
+                                    UserRepository userRepository, TaskRepository taskRepository)
     {
+        this.taskRepository = taskRepository;
         this.checkListTemplateRepository = checkListTemplateRepository;
         this.submissionRepository = submissionRepository;
         this.structuredAnswers = structuredAnswers;
@@ -71,12 +75,16 @@ public class CheckListTemplateService{
     // gets the an active form with the path variable label.
     // !!!TO IMPLEMENT : The page first shows the list of active forms, and the user picks one, which gives you its id. 
     // A form the caller's role may not fill is "not found", like an unknown id: the quality control
-    // sheets stay out of the technicians' reach.
+    // sheets stay out of the technicians' reach. Unless an open task of his asks for it: the manager
+    // may assign any report (the assembly report RASSN-02).
     public InspectionFormResponse getInspectionForm(String id, String userId)
     {
         // if no form has this id, FormNotFoundException → 404 (see GlobalExceptionHandler)
+        // a manager reads any form: he assigns any report, fills an expertise report's « Informations générales »
+        // when he sends it, and rewrites a report he reviews (« Modifier le rapport »)
         CheckListTemplate fetchedTemplate = checkListTemplateRepository.findById(id)
-                .filter(t -> t.canFill(roleOf(userId)))
+                .filter(t -> t.canFill(roleOf(userId)) || roleOf(userId) == com.docuMind.backend.model.enums.UserRole.MANAGER
+                    || taskRepository.existsByTechnicianEmailAndTemplateIdAndStatusIn(userId, t.getId(), TaskService.OPEN_STATUSES))
                 .orElseThrow(() -> new FormNotFoundException("no form with id " + id));
 
         // a record is built once, with all its values: build the question list first
@@ -168,11 +176,14 @@ public class CheckListTemplateService{
     }
 
     // the active forms the caller's role may fill (a manager assigning a task sees the same list)
-    public FormOptionsResponse getFormOptions(String userId)
+    // the active forms the caller may fill; with assign (a new order's « Rapport à remplir »), every active
+    // form for the roles that assign tasks: the manager gives a technician a report he couldn't fill himself
+    public FormOptionsResponse getFormOptions(String userId, boolean assign)
     {
         UserRole role = roleOf(userId);
+        boolean assigner = assign && (role == UserRole.MANAGER || role == UserRole.ADMIN);
         List<CheckListTemplate> forms = checkListTemplateRepository.findByActiveTrue().stream()
-                .filter(t -> t.canFill(role))
+                .filter(t -> assigner || t.canFill(role))
                 .toList();
         List<FormOptionsResponse.FormOptionItem> items = new ArrayList<>();
         for (CheckListTemplate form : forms)

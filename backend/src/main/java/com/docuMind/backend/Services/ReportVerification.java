@@ -7,7 +7,9 @@ import java.security.SecureRandom;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.function.Function;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -31,6 +33,16 @@ public class ReportVerification {
     public static final int CODE_LENGTH = 16;
 
     private final SecureRandom random = new SecureRandom();
+
+    // a stamped signature → the SHA-256 of its image (SignatureService.hashOf), set by Spring. Built by
+    // hand (the tests), there is none: a signed report's signature then reads as missing
+    private Function<String, String> signatureHash = id -> null;
+
+    @Autowired(required = false)
+    void setSignatureService(SignatureService signatures)
+    {
+        this.signatureHash = signatures::hashOf;
+    }
 
     // where the QR codes point: the frontend's /verify/{code} page
     private final String baseUrl;
@@ -79,6 +91,15 @@ public class ReportVerification {
     // submittedAt counts to the second: the database keeps microseconds, the JVM may have more.
     public String fingerprint(CheckListSubmission submission)
     {
+        String signature = submission.getAuthorSignatureId() == null ? null : signatureHash.apply(submission.getAuthorSignatureId());
+        return fingerprint(submission, signature);
+    }
+
+    // signatureHash: the SHA-256 of the author's signature image. A report sent without a signature adds
+    // nothing, so its text is exactly the one of before signatures and every report already printed still
+    // checks as authentic. A signed one adds it: another image, or a missing one, reads as altered.
+    String fingerprint(CheckListSubmission submission, String signatureHash)
+    {
         StringBuilder text = new StringBuilder("v1|");
         field(text, submission.getTemplate().getId());
         field(text, submission.getEquipment());
@@ -97,6 +118,17 @@ public class ReportVerification {
                     field(text, a.getValue());
                     field(text, a.getComment());
                 });
+        // the renamed parts and the manager's version (2026-12): only when there are, so every report already
+        // printed keeps its fingerprint
+        if (submission.getPartNames() != null)
+            field(text, "parts:" + submission.getPartNames());
+        if (submission.getEditedBy() != null)
+            field(text, "editedBy:" + submission.getEditedBy() + "|" + submission.getPreviousSubmissionId());
+        if (submission.getAuthorSignatureId() != null)
+        {
+            field(text, "signature");
+            field(text, signatureHash);
+        }
         return sha256(text.toString());
     }
 

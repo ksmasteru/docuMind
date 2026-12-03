@@ -1,0 +1,108 @@
+{
+  "title": "Check-list du gerbeur semi-électrique",
+  "type": "INSPECTION",
+  "instructions": "L'opérateur inspecte le gerbeur avant de commencer les travaux : une checklist par jour. Bon = conforme, Mauvais = non conforme. Un point critique noté « Mauvais » demande un commentaire.",
+  "fillRoles": [
+    "USER",
+    "MANAGER",
+    "WORKSHOP_LEAD",
+    "HSE"
+  ],
+  "readRoles": [
+    "HSE",
+    "WORKSHOP_LEAD",
+    "MANAGER"
+  ],
+  "items": [
+    {
+      "labelFr": "Les fourches en bon état",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Les fourches bien fixées et ne présentent pas de jeu excessif",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Les chaînes de levage en bon état",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Les protecteurs en place",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Les roues en bon état",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Les autocollants et la plaque en place et lisibles",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "État général du gerbeur",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Le sol dégagé et plat",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Le timon propre et pivote librement",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Les roues tournent librement et sont exemptes de débris",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "La batterie suffisamment chargée",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Le système d'élévation fonctionnel",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Le frein de stationnement fonctionnel",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Le bouton d'arrêt d'urgence fonctionnel",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Absence de fuites d'électrolyte ou d'huile",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    }
+  ]
+}

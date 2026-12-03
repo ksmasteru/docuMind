@@ -39,6 +39,11 @@ public class QuoteLine {
     @Column(precision = 12, scale = 2)
     private BigDecimal unitPrice;
 
+    // the part of the store it is (SparePart), null for a line typed freely: only these lines are
+    // reserved when the client accepts the devis, and taken out at step 13 (StockService)
+    @Column
+    private String partId;
+
     protected QuoteLine() {} // for JPA
 
     public QuoteLine(String designation, int quantity, BigDecimal unitPrice)
@@ -56,6 +61,8 @@ public class QuoteLine {
     public String getDesignation()              { return designation; }
     public int getQuantity()                    { return quantity; }
     public BigDecimal getUnitPrice()            { return unitPrice; }
+    public String getPartId()                   { return partId; }
+    public void setPartId(String partId)        { this.partId = partId; }
 
     // quantity × unit price, null while the line has no price
     public BigDecimal getLineTotal()

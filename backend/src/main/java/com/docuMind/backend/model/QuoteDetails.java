@@ -32,11 +32,12 @@ public record QuoteDetails(
     boolean canEdit)            // the caller may change the lines (Chef de projet, step 10 taken, DRAFT)
 {
     // unitPrice / lineTotal: null for a line saved before prices existed
+    // partId: the part of the store the line is, null for a line typed freely
     public record Line(String id, int position, String designation, int quantity,
-                       BigDecimal unitPrice, BigDecimal lineTotal) {
+                       BigDecimal unitPrice, BigDecimal lineTotal, String partId) {
         public static Line from(QuoteLine line) {
             return new Line(line.getId(), line.getPosition(), line.getDesignation(), line.getQuantity(),
-                    line.getUnitPrice(), line.getLineTotal());
+                    line.getUnitPrice(), line.getLineTotal(), line.getPartId());
         }
     }
 

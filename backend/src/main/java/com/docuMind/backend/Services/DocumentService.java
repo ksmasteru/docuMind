@@ -20,6 +20,7 @@ import com.docuMind.backend.model.FileEntity;
 import com.docuMind.backend.repository.DocumentRepository;
 import com.docuMind.backend.repository.FileContentRepository;
 import com.docuMind.backend.repository.ChunkRepository;
+import com.docuMind.backend.repository.PumpModelDocumentRepository;
 // talks with repsose
 @Service
 public class DocumentService {
@@ -37,14 +38,18 @@ public class DocumentService {
 
     private final ChunkRepository chunkRepository;
 
-    
+    // the document ↔ pump model links: a deleted document leaves none behind (plan_pump_manuals.md part B)
+    private final PumpModelDocumentRepository modelDocumentRepository;
+
     public DocumentService(DocumentRepository documentRepository, FileContentRepository fileContentRepository,
-        IngestionService ingestionService, ChunkRepository chunkRepository)
+        IngestionService ingestionService, ChunkRepository chunkRepository,
+        PumpModelDocumentRepository modelDocumentRepository)
     {
         this.documentRepository = documentRepository;
         this.fileContentRepository = fileContentRepository;
         this.ingestionService = ingestionService;
         this.chunkRepository = chunkRepository;
+        this.modelDocumentRepository = modelDocumentRepository;
     }
 
     // changed from List<FileEntity> to FileEntity
@@ -147,13 +152,47 @@ public class DocumentService {
         return returnFile;
     }
 
-    // deletes a single file by id
+    // A document stored from bytes rather than an upload (a spec sheet installed by the app, or edited on
+    // « Fiches techniques »): saved, then read and embedded in the background like an upload.
+    // subtype: the MIME subtype extractChunks() switches on ("plain", "markdown", "pdf").
+    @Transactional
+    public FileEntity storeDocument(String title, byte[] bytes, String contentType, String subtype, String userId)
+    {
+        if (!allowedExtensions.contains(subtype))
+            throw new FileNotSupportedException("Unsupported file type---");
+        FileEntity saved = documentRepository.save(new FileEntity(title, contentType, bytes.length, userId));
+        FileContent content = fileContentRepository.save(new FileContent(saved.getId(), bytes, "ignore", userId));
+        ingestionService.ingest(content, bytes, title, subtype, saved);
+        return saved;
+    }
+
+    // A document whose excerpts are missing (the embedding call failed when it was stored, OpenAI down at
+    // startup…) is read and embedded again. Returns false when the document is gone.
+    @Transactional
+    public boolean reingest(String id)
+    {
+        FileEntity file = documentRepository.findById(id).orElse(null);
+        FileContent content = fileContentRepository.findById(id).orElse(null);
+        if (file == null || content == null)
+            return false;
+        String subtype = MediaType.parseMediaType(file.getContentType()).getSubtype();
+        ingestionService.ingest(content, content.getData(), file.getName(), subtype, file);
+        return true;
+    }
+
+    public long chunkCount(String fileId)
+    {
+        return chunkRepository.countByFileId(fileId);
+    }
+
+    // deletes a single file by id, with its excerpts, its content and its links to pump models
     @Transactional
     public void deleteFile(String id)
     {
         documentRepository.deleteFileById(id);
         int deleted = chunkRepository.deleteFileChunks(id);
         fileContentRepository.deleteById(id);
+        modelDocumentRepository.deleteByFileId(id);
         System.out.println("Deleted chunks : " +  deleted);
     }
 
@@ -174,6 +213,7 @@ public class DocumentService {
                 deletedFileEntities += documentRepository.deleteFileById(fileToDelete.get(i).getId());
                 deletedChunks += chunkRepository.deleteFileChunks(fileToDelete.get(i).getId());
                 fileContentRepository.deleteById(fileToDelete.get(i).getId());
+                modelDocumentRepository.deleteByFileId(fileToDelete.get(i).getId());
                 i += 1;
             }
             System.out.println("deleted files : "  + deletedFileEntities + " deleted chuks : " + deletedChunks);

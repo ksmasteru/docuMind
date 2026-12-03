@@ -3,14 +3,30 @@
 // technician on the backend; equipement is set when the order was started from a pump, and alerte
 // when it answers an alert case: the case then records the order, and the page goes back to it.
 //
-//   templates ← GET  /api/v1/forms/options   (the active checklists, same list as the Forms page)
+//   templates ← GET  /api/v1/forms/options?assign=true   (every active form: the manager assigns any report)
+//   questions ← GET  /api/v1/forms/inspectionForm/:id    (an expertise report: its « Informations générales »)
+//   pumps     ← GET  /api/v1/pump-catalog                (the manufacturers and types offered; a new one the manager
+//                                                         enters is added to the list when the task is sent)
 //   send      → POST /api/v1/task/new        (TaskCreationDto → { id }; the manager comes from the token)
+//
+// An expertise report (« Rapport d'expertise V2 … »): the manager fills its « Informations générales » here (meeting
+// of 02/12/2026); they go with the task (prefill) and the technician's form shows them read-only.
 import Layout from "./Layout";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { apiClient } from "./apiClient";
 import { acceptRequest, linkOrder } from "./alertStore";
 import { PRIORITY_LABEL, PRIORITY_STYLE, TASK_TYPES, localIso, serverMessage } from "./managerUtils";
+import { formatOf, metaQuestion, optionsOf, splitLabel, suggestionsOf } from "./reportV2";
+import { SearchField } from "./ReportV2Fields";
+import {
+    MANUFACTURER_LABEL, TYPE_LABEL, forgetPumpCatalog, isNewManufacturer, isNewType, loadPumpCatalog,
+    manufacturerOfType, manufacturerOptions, typeOptions,
+} from "./pumpCatalog";
+
+// the expertise reports, whose « Informations générales » the manager fills in (StructuredAnswers.V2_PREFIX)
+const isExpertise = (title) => !!title?.trim().toLowerCase().startsWith("rapport d'expertise v2");
+const IDENTITY = "Informations générales";
 
 // TaskPriority on the backend, NORMAL being its default
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"];
@@ -51,13 +67,54 @@ const AssignTask = () => {
     const [instructions, setInstructions] = useState(searchParams.get("consignes") ?? "");
     const [sending, setSending] = useState(false);
     const [errors, setErrors] = useState([]);
+    // an expertise report: its « Informations générales » questions, and what the manager typed (id → value)
+    const [identity, setIdentity] = useState(null);     // null: none to fill (another form, or loading)
+    const [identityError, setIdentityError] = useState(false);
+    const [prefill, setPrefill] = useState({});
+    // the list of manufacturers and pump types (pumpCatalog.js); null until loaded, or when it couldn't be
+    const [catalog, setCatalog] = useState(null);
+
+    const chosen = templates?.find((t) => t.id === templateId) ?? null;
+    // another report chosen: what was typed for the previous one goes
+    const chooseTemplate = (id) => {
+        setTemplateId(id);
+        setIdentity(null);
+        setIdentityError(false);
+        setPrefill({});
+    };
+    // the expertise report chosen: its questions, once
+    useEffect(() => {
+        if (!chosen || !isExpertise(chosen.title)) return;
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const { data } = await apiClient.get(`/api/v1/forms/inspectionForm/${chosen.id}`);
+                if (cancelled) return;
+                const questions = (data.questions ?? []).filter((q) => splitLabel(q.labelFr).rubrique === IDENTITY
+                    && (q.answerType === "TEXT" || q.answerType === "DATE")).sort((a, b) => a.position - b.position);
+                setIdentity({ questions, equipment: metaQuestion(data.questions ?? [], "equipment") });
+                loadPumpCatalog().then((list) => { if (!cancelled) setCatalog(list); })
+                    .catch((err) => console.log("the pump list couldn't be loaded", err));
+            }
+            catch (err) {
+                console.log("Error while fetching the form's questions", err);
+                if (!cancelled) setIdentityError(true);
+            }
+        };
+        load();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [chosen?.id]);
+    // the mandatory ones left blank (« Matricule / N° de série », « Fabricant »)
+    const identityMissing = (identity?.questions ?? []).filter((q) => optionsOf(q).required && q.id !== identity.equipment?.id
+        && !(prefill[q.id] ?? "").trim());
 
     // only active templates come back, so anything listed can be sent
     // attempt: bumped by Retry to run this again
     useEffect(() => {
         const loadTemplates = async () => {
             try {
-                const { data } = await apiClient.get("/api/v1/forms/options");
+                const { data } = await apiClient.get("/api/v1/forms/options?assign=true");
                 setTemplatesError(false);
                 setTemplates([...(data.FormItem ?? [])].sort((a, b) => a.title.localeCompare(b.title)));
             }
@@ -77,7 +134,8 @@ const AssignTask = () => {
 
     // the fields TaskCreationDto refuses when missing, plus the checklist: optional
     // on the server, but every order sent from here comes with one
-    const ready = title.trim() !== "" && taskType !== null && templateId !== null && equipmentId.trim() !== "";
+    const ready = title.trim() !== "" && taskType !== null && templateId !== null && equipmentId.trim() !== ""
+        && identityMissing.length === 0;
 
     const submit = async (e) => {
         e.preventDefault();
@@ -93,6 +151,11 @@ const AssignTask = () => {
                 equipmentId: equipmentId.trim(),
                 instructions: instructions.trim() || null,
                 dueDate: dueDate || null,
+                // an expertise report: what the manager filled in, the equipment's question with the task's equipment
+                ...(identity ? { prefill: Object.fromEntries([
+                    ...Object.entries(prefill).filter(([, v]) => v?.trim()).map(([id, v]) => [id, v.trim()]),
+                    ...(identity.equipment ? [[identity.equipment.id, equipmentId.trim()]] : []),
+                ]) } : {}),
             };
             if (requestId) {
                 await acceptRequest(requestId, task);
@@ -101,6 +164,8 @@ const AssignTask = () => {
                 return;
             }
             const { data } = await apiClient.post("/api/v1/task/new", task);
+            // a manufacturer or a type the list didn't have is in it now: the next form loads it again
+            forgetPumpCatalog();
             const notice = `« ${title.trim()} » a été envoyée à ${name || technicianEmail}.`;
             if (alertNumber) {
                 linkOrder(alertNumber, { taskId: data?.id, title: title.trim(), technicianEmail })
@@ -150,13 +215,21 @@ const AssignTask = () => {
 
             <Field label="Rapport à remplir" required>
                 <TemplatePicker templates={templates} error={templatesError} value={templateId}
-                    onChange={setTemplateId} onRetry={retryTemplates} disabled={sending} />
+                    onChange={chooseTemplate} onRetry={retryTemplates} disabled={sending} />
             </Field>
 
             <Field label="Équipement" required>
                 <input value={equipmentId} onChange={(e) => setEquipmentId(e.target.value.toUpperCase())} disabled={sending}
                     placeholder="ex. MP1" autoComplete="off" className={inputClass} />
             </Field>
+
+            {identityError && (
+                <p className="text-sm text-red-700 dark:text-red-300">Les informations générales du rapport n'ont pas pu être chargées.</p>
+            )}
+            {identity && (
+                <IdentityFields questions={identity.questions} equipment={identity.equipment} equipmentId={equipmentId} catalog={catalog}
+                    values={prefill} onChange={(id, value) => setPrefill((p) => ({ ...p, [id]: value }))} disabled={sending} />
+            )}
 
             <Field label="Échéance">
                 <div className="flex items-center gap-2">
@@ -183,7 +256,11 @@ const AssignTask = () => {
             )}
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
-                {!ready && <p className="text-sm text-slate-500 dark:text-slate-400">Le titre, le type, la checklist et l'équipement sont obligatoires.</p>}
+                {!ready && <p className="text-sm text-slate-500 dark:text-slate-400">
+                    {identityMissing.length
+                        ? `À remplir : ${identityMissing.map((q) => splitLabel(q.labelFr).field).join(", ")}.`
+                        : "Le titre, le type, la checklist et l'équipement sont obligatoires."}
+                </p>}
                 <button type="submit" disabled={!ready || sending}
                     className="rounded-lg bg-[#1A75BC] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#0F2A49] disabled:opacity-50">
                     {sending ? "Envoi…" : "Assigner la tâche"}
@@ -192,6 +269,86 @@ const AssignTask = () => {
         </form>
     </Layout>)
 }
+
+// An expertise report's « Informations générales », filled in by the manager: grouped as in the form, the usual values
+// offered, the equipment's question taken from the task's « Équipement ». The technician sees them read-only
+// « Fabricant » and « Type » come from the list of pumps (pumpCatalog.js): the types follow the manufacturer chosen,
+// a type picked fills in its manufacturer, and a value the list doesn't have is added to it when the task is sent
+const IdentityFields = ({ questions, equipment, equipmentId, values, onChange, disabled, catalog }) => {
+    const manufacturerQ = questions.find((q) => q.labelFr === MANUFACTURER_LABEL);
+    const manufacturer = manufacturerQ ? values[manufacturerQ.id] ?? "" : "";
+    const groups = [];
+    questions.forEach((q) => {
+        const name = optionsOf(q).group ?? "Informations";
+        let g = groups.find((x) => x.name === name);
+        if (!g) { g = { name, questions: [] }; groups.push(g); }
+        g.questions.push(q);
+    });
+    return (
+    <div>
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Informations générales du rapport</p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Remplies ici, elles s'affichent dans le rapport du technicien, en lecture seule. Ce que vous laissez vide, il le remplit.
+        </p>
+        <div className="mt-2 space-y-3">
+            {groups.map((g) => (
+                <fieldset key={g.name} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{g.name}</legend>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        {g.questions.map((q) => {
+                            const { field } = splitLabel(q.labelFr);
+                            const options = optionsOf(q);
+                            const format = formatOf(q);
+                            const suggestions = suggestionsOf(q) ?? [];
+                            // the manufacturer and the type: searched in the list of pumps
+                            if (catalog && (q.labelFr === MANUFACTURER_LABEL || q.labelFr === TYPE_LABEL)) {
+                                const isType = q.labelFr === TYPE_LABEL;
+                                const value = values[q.id] ?? "";
+                                const added = isType ? isNewType(catalog, manufacturer, value) : isNewManufacturer(catalog, value);
+                                return (
+                                    <div key={q.id} className="block text-sm text-slate-600 dark:text-slate-300">
+                                        <p className="mb-1">{field} {options.required && <span className="text-red-600 dark:text-red-400">*</span>}</p>
+                                        <SearchField value={value} disabled={disabled} label={field} maxShown={12}
+                                            options={isType ? typeOptions(catalog, manufacturer) : manufacturerOptions(catalog)}
+                                            placeholder={isType ? "Cherchez un type…" : "Cherchez un fabricant…"}
+                                            onChange={(update) => {
+                                                const next = update(value);
+                                                onChange(q.id, next);
+                                                // a type the list gives one manufacturer: that manufacturer, when none is chosen
+                                                const maker = isType && manufacturerQ && !manufacturer.trim() ? manufacturerOfType(catalog, next) : null;
+                                                if (maker) onChange(manufacturerQ.id, maker);
+                                            }} />
+                                        {added && <span className="mt-0.5 block text-xs text-[#1A75BC] dark:text-[#5BC6E8]">Nouveau : sera ajouté à la liste des pompes</span>}
+                                    </div>
+                                );
+                            }
+                            if (q.id === equipment?.id)
+                                return (
+                                    <label key={q.id} className="block text-sm text-slate-600 dark:text-slate-300">{field}
+                                        <input value={equipmentId} disabled className={inputClass} />
+                                        <span className="text-xs text-slate-500 dark:text-slate-400">= le champ « Équipement »</span>
+                                    </label>
+                                );
+                            return (
+                                <label key={q.id} className="block text-sm text-slate-600 dark:text-slate-300">
+                                    {field} {options.required && <span className="text-red-600 dark:text-red-400">*</span>}
+                                    <input type={q.answerType === "DATE" ? "date" : "text"} value={values[q.id] ?? ""} disabled={disabled}
+                                        list={suggestions.length ? `assign-${q.id}` : undefined}
+                                        onChange={(e) => onChange(q.id, e.target.value)}
+                                        onBlur={format && (values[q.id] ?? "").trim() ? () => onChange(q.id, format.tidy(values[q.id]).trim()) : undefined}
+                                        placeholder={format ? `ex. ${format.example}` : ""} className={inputClass} />
+                                    {suggestions.length > 0 && (
+                                        <datalist id={`assign-${q.id}`}>{suggestions.map((v) => <option key={v} value={v} />)}</datalist>
+                                    )}
+                                </label>
+                            );
+                        })}
+                    </div>
+                </fieldset>
+            ))}
+        </div>
+    </div>);
+};
 
 const Field = ({ label, required, children }) => (
     <div>

@@ -1,12 +1,18 @@
-// "Mon compte", for every role (the person icon in the header): who the session belongs to, and
-// "Changer mon mot de passe". A technician's account is created by his manager, who sets the first
-// password; choosing his own here is what makes his reports' signature his alone.
+// "Mon compte", for every role (the person icon in the header): who the session belongs to,
+// "Changer mon mot de passe", and his drawn signature. A technician's account is created by his manager,
+// who sets the first password; choosing his own here is what makes his reports' signature his alone.
+// The drawn signature is stamped on the reports he sends and the ones he validates; drawing a new one
+// never changes what he already signed (SignatureService on the backend).
 //
-//   account ← GET  /api/v1/users/me            { name, firstName, lastName, email, role, worksite,
-//                                                passwordSetBySelf, passwordSetAt }
-//   change  → POST /api/v1/users/me/password   { currentPassword, newPassword } → the account
-import { useEffect, useState } from "react";
-import { CheckCircle2, KeyRound } from "lucide-react";
+//   account   ← GET    /api/v1/users/me              { name, firstName, lastName, email, role, worksite,
+//                                                     passwordSetBySelf, passwordSetAt, hasSignature }
+//   change    → POST   /api/v1/users/me/password     { currentPassword, newPassword } → the account
+//   signature ← GET    /api/v1/users/me/signature    (the PNG; 204: none)
+//   draw      → PUT    /api/v1/users/me/signature    { image: "data:image/png;base64,…" } → the account
+//   remove    → DELETE /api/v1/users/me/signature    → the account
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Eraser, KeyRound, PenLine } from "lucide-react";
+import SignaturePad from "./SignaturePad";
 import Layout from "./Layout";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "./apiClient";
@@ -80,6 +86,111 @@ function PasswordForm({ onChanged }) {
     );
 }
 
+// the signature he signs with: the current one, a pad to draw a new one
+function SignatureSection({ account, onChanged }) {
+    const [image, setImage] = useState(null);   // the current signature's object URL, null without one
+    const [drawing, setDrawing] = useState(false);
+    const [inked, setInked] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    const [done, setDone] = useState(null);
+    const pad = useRef(null);
+    // without a signature, an image loaded before is not shown
+    const shown = account.hasSignature ? image : null;
+
+    // the current signature, again after each change (hasSignature)
+    useEffect(() => {
+        let cancelled = false;
+        let url = null;
+        if (!account.hasSignature) return undefined;
+        apiClient.get("/api/v1/users/me/signature", { responseType: "blob" })
+            .then((res) => {
+                if (cancelled || res.status === 204) return;
+                url = URL.createObjectURL(res.data);
+                setImage(url);
+            })
+            .catch(() => !cancelled && setError("Votre signature n'a pas pu être chargée."));
+        return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
+    }, [account.hasSignature, account.signatureVersion]);
+
+    const save = async () => {
+        const dataUrl = pad.current?.toDataUrl();
+        if (!dataUrl) return setError("Dessinez votre signature avant d'enregistrer.");
+        setBusy(true);
+        setError(null);
+        try {
+            const { data } = await apiClient.put("/api/v1/users/me/signature", { image: dataUrl });
+            setDrawing(false);
+            setInked(false);
+            setDone("Votre signature est enregistrée. Elle figurera sur les rapports que vous enverrez ou validerez.");
+            // a new drawing over an old one: hasSignature stays true, the version makes the image reload
+            onChanged({ ...data, signatureVersion: (account.signatureVersion ?? 0) + 1 });
+        }
+        catch (err) {
+            setError(serverMessage(err, "La signature n'a pas pu être enregistrée. Réessayez."));
+        }
+        finally {
+            setBusy(false);
+        }
+        return undefined;
+    };
+
+    const remove = async () => {
+        setBusy(true);
+        setError(null);
+        try {
+            const { data } = await apiClient.delete("/api/v1/users/me/signature");
+            setDone("Signature retirée : vos prochains rapports n'en porteront pas. Ceux déjà signés gardent la leur.");
+            onChanged(data);
+        }
+        catch (err) {
+            setError(serverMessage(err, "La signature n'a pas pu être retirée. Réessayez."));
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <section className="rounded-md border border-border bg-card px-4 py-3 lg:col-span-2" aria-labelledby="signature">
+            <h2 id="signature" className="text-sm font-semibold text-foreground">Signature</h2>
+            <p className="mb-3 mt-1 text-xs text-muted-foreground">
+                Elle est apposée sur les rapports que vous envoyez et sur ceux que vous validez. En dessiner une nouvelle ne change pas les rapports déjà signés.
+            </p>
+
+            {!drawing && (
+                <div className="flex flex-wrap items-center gap-4">
+                    {shown ? (
+                        <img src={shown} alt="Votre signature" className="h-20 max-w-xs rounded-sm border border-border bg-white object-contain p-2" />
+                    ) : (
+                        <p className="text-sm text-muted-foreground">Vous n'avez pas encore de signature : vos rapports portent votre nom et la date seulement.</p>
+                    )}
+                    <div className="flex gap-2">
+                        <Button onClick={() => { setDrawing(true); setDone(null); setError(null); }} disabled={busy}>
+                            <PenLine aria-hidden="true" /> {shown ? "Dessiner une nouvelle signature" : "Dessiner ma signature"}
+                        </Button>
+                        {shown && <Button variant="ghost" onClick={remove} disabled={busy}>Retirer</Button>}
+                    </div>
+                </div>
+            )}
+
+            {drawing && (
+                <div className="max-w-xl space-y-3">
+                    <SignaturePad ref={pad} onInk={setInked} disabled={busy} />
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button variant="ghost" onClick={() => { setDrawing(false); setInked(false); }} disabled={busy}>Annuler</Button>
+                        <Button variant="outline" onClick={() => pad.current?.clear()} disabled={busy || !inked}><Eraser aria-hidden="true" /> Effacer</Button>
+                        <Button onClick={save} disabled={busy || !inked}>{busy ? "Enregistrement…" : "Enregistrer"}</Button>
+                    </div>
+                </div>
+            )}
+
+            {error && <p role="alert" className="mt-3 rounded-sm border border-crit/30 bg-crit/10 px-3 py-2 text-sm text-crit">{error}</p>}
+            {done && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-ok"><CheckCircle2 className="size-4" aria-hidden="true" /> {done}</p>}
+        </section>
+    );
+}
+
 export default function Account() {
     const [account, setAccount] = useState(null);
     const [error, setError] = useState(null);
@@ -127,8 +238,11 @@ export default function Account() {
                         <section className="rounded-md border border-border bg-card px-4 py-3" aria-labelledby="password">
                             <h2 id="password" className="text-sm font-semibold text-foreground">Mot de passe</h2>
                             <p className="mb-3 mt-1 text-xs text-muted-foreground">{passwordNote}</p>
-                            <PasswordForm onChanged={setAccount} />
+                            <PasswordForm onChanged={(data) => setAccount((a) => ({ ...data, signatureVersion: a?.signatureVersion }))} />
                         </section>
+
+                        <SignatureSection account={account}
+                            onChanged={(data) => setAccount((a) => ({ ...data, signatureVersion: data.signatureVersion ?? a?.signatureVersion }))} />
                     </div>
                 )}
             </div>

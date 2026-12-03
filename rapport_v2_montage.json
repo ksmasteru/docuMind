@@ -31,7 +31,7 @@
       }
     },
     {
-      "labelFr": "Informations générales : N° de commande",
+      "labelFr": "Informations générales : N° de commande / OT",
       "labelAr": null,
       "critical": false,
       "answerType": "TEXT",
@@ -59,12 +59,13 @@
       }
     },
     {
-      "labelFr": "Informations générales : Matricule",
+      "labelFr": "Informations générales : Matricule / N° de série",
       "labelAr": null,
       "critical": false,
       "answerType": "TEXT",
       "options": {
-        "group": "Identification pompe"
+        "group": "Identification pompe",
+        "required": true
       }
     },
     {
@@ -82,7 +83,8 @@
       "critical": false,
       "answerType": "TEXT",
       "options": {
-        "group": "Identification pompe"
+        "group": "Identification pompe",
+        "required": true
       }
     },
     {
@@ -156,7 +158,8 @@
       "answerType": "MEASURE",
       "options": {
         "unit": "mm",
-        "drawing": "/expertise/concentricite-arbre.png"
+        "drawing": "/expertise/concentricite-arbre.png",
+        "maxReadings": 1
       }
     },
     {
@@ -172,7 +175,8 @@
       "answerType": "MEASURE",
       "options": {
         "unit": "mm",
-        "drawing": "/expertise/deplacement-axial.png"
+        "drawing": "/expertise/deplacement-axial.png",
+        "maxReadings": 1
       }
     },
     {
@@ -188,7 +192,8 @@
       "answerType": "MEASURE",
       "options": {
         "unit": "mm",
-        "drawing": "/expertise/deplacement-radial.png"
+        "drawing": "/expertise/deplacement-radial.png",
+        "maxReadings": 1
       }
     },
     {
@@ -204,7 +209,8 @@
       "answerType": "MEASURE",
       "options": {
         "unit": "mm",
-        "drawing": "/expertise/perpendicularite.png"
+        "drawing": "/expertise/perpendicularite.png",
+        "maxReadings": 1
       }
     },
     {
@@ -220,7 +226,8 @@
       "answerType": "MEASURE",
       "options": {
         "unit": "mm",
-        "drawing": "/expertise/concentricite-boite.png"
+        "drawing": "/expertise/concentricite-boite.png",
+        "maxReadings": 1
       }
     },
     {

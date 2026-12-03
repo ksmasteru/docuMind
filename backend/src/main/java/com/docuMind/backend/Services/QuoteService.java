@@ -24,6 +24,7 @@ import com.docuMind.backend.model.enums.UserRole;
 import com.docuMind.backend.model.enums.WorkshopStep;
 import com.docuMind.backend.repository.InterventionRepository;
 import com.docuMind.backend.repository.QuoteRepository;
+import com.docuMind.backend.repository.SparePartRepository;
 
 import jakarta.transaction.Transactional;
 
@@ -34,11 +35,15 @@ import jakarta.transaction.Transactional;
 public class QuoteService {
     private final QuoteRepository quoteRepository;
     private final InterventionRepository interventionRepository;
+    // a line may name a part of the store (StockService reserves it once the client accepts)
+    private final SparePartRepository sparePartRepository;
 
-    public QuoteService(QuoteRepository quoteRepository, InterventionRepository interventionRepository)
+    public QuoteService(QuoteRepository quoteRepository, InterventionRepository interventionRepository,
+                        SparePartRepository sparePartRepository)
     {
         this.quoteRepository = quoteRepository;
         this.interventionRepository = interventionRepository;
+        this.sparePartRepository = sparePartRepository;
     }
 
     // "Générer le devis": the Chef de projet who took step 10 opens the intervention's draft.
@@ -77,7 +82,11 @@ public class QuoteService {
                     + WorkshopStep.VALIDER_BESOINS_DEVIS.number());
 
         quote.setLines(request.lines().stream()
-            .map(line -> new QuoteLine(line.designation().strip(), line.quantity(), line.unitPrice()))
+            .map(line -> {
+                QuoteLine saved = new QuoteLine(line.designation().strip(), line.quantity(), line.unitPrice());
+                saved.setPartId(partOf(line.partId()));
+                return saved;
+            })
             .toList());
         // TVA applies unless the box was unticked
         quote.setVatApplicable(request.vatApplicable() == null || request.vatApplicable());
@@ -125,6 +134,17 @@ public class QuoteService {
     private static boolean canEdit(Quote quote, Intervention intervention, String email)
     {
         return quote.getStatus() == QuoteStatus.DRAFT && canQuote(intervention, email);
+    }
+
+    // a line's part of the store: it has to exist; blank is a line typed freely
+    private String partOf(String partId)
+    {
+        if (partId == null || partId.isBlank())
+            return null;
+        String id = partId.strip();
+        if (!sparePartRepository.existsById(id))
+            throw new InvalidQuoteException("no spare part with id " + id);
+        return id;
     }
 
     private Intervention findIntervention(String interventionId)

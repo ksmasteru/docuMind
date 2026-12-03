@@ -35,6 +35,10 @@ public record TaskCreationDto(
     TaskPriority priority,
 
     // optional : the checklist the technician fills for this task; must be an active form
-    String templateId
+    String templateId,
+
+    // optional, expertise reports only: the « Informations générales » the manager filled in, by question id
+    // (TaskService.normalizePrefill); the technician's form opens with them, read-only
+    java.util.Map<String, String> prefill
 )
 {}

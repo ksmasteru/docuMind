@@ -3,7 +3,11 @@
 //   - a manager sends a pump from an alert case: /atelier/nouvelle?equipement=…&panne=…&urgent=1&alerte=12,
 //     the form comes pre-filled, the case records the intervention and the page goes back to it
 //
-//   send → POST /api/v1/interventions   (InterventionCreationDto → { id, number }; the origin comes from the role)
+//   send  → POST /api/v1/interventions   (InterventionCreationDto → { id, number }; the origin comes from the role)
+//   pumps ← GET  /api/v1/pumps           (the registered pumps, offered in the equipment field; a registered
+//                                          pump's client is picked for Sales, and the server does the same
+//                                          for a manager's request)
+// The client is one of the registered clients, a new one, or a name typed as before (ClientPicker.jsx).
 import Layout from "./Layout";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -12,6 +16,8 @@ import { useAuth } from "./AuthContext";
 import { linkIntervention } from "./alertStore";
 import { serverMessage } from "./managerUtils";
 import { inputClass } from "./workshopUtils";
+import ClientPicker from "./ClientPicker";
+import { useList } from "./registry";
 
 const WorkshopRequest = () => {
     const [searchParams] = useSearchParams();
@@ -23,10 +29,19 @@ const WorkshopRequest = () => {
     const [equipmentId, setEquipmentId] = useState(searchParams.get("equipement") ?? "");
     const [fault, setFault] = useState(searchParams.get("panne") ?? "");
     const [urgent, setUrgent] = useState(searchParams.get("urgent") === "1");
-    const [client, setClient] = useState("");
+    const [client, setClient] = useState({ clientId: null, client: "" });
+    const { data: pumps } = useList("/api/v1/pumps");
     const [customerOrderNumber, setCustomerOrderNumber] = useState("");
     const [sending, setSending] = useState(false);
     const [errors, setErrors] = useState([]);
+
+    // a registered pump chosen: Sales gets its client, unless one is already picked
+    const pickEquipment = (code) => {
+        setEquipmentId(code);
+        const pump = pumps?.find((p) => p.id === code.trim());
+        if (sales && pump?.clientId && !client.clientId && !client.client.trim())
+            setClient({ clientId: pump.clientId, client: pump.clientName });
+    };
 
     // the server refuses a manager's request without its alert case
     const missingAlert = !sales && !alertNumber;
@@ -43,7 +58,8 @@ const WorkshopRequest = () => {
                 fault: fault.trim(),
                 urgent,
                 alertNumber: sales ? null : alertNumber,
-                client: client.trim() || null,
+                client: client.client.trim() || null,
+                clientId: client.clientId,
                 customerOrderNumber: customerOrderNumber.trim() || null,
             });
             if (sales) {
@@ -88,8 +104,11 @@ const WorkshopRequest = () => {
 
         <form onSubmit={submit} className="mt-6 space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <Field label="Équipement" required>
-                <input value={equipmentId} onChange={(e) => setEquipmentId(e.target.value.toUpperCase())} disabled={sending}
-                    placeholder="ex. PHB3-J-07" autoComplete="off" className={inputClass} />
+                <input value={equipmentId} onChange={(e) => pickEquipment(e.target.value.toUpperCase())} disabled={sending}
+                    placeholder="ex. PHB3-J-07" autoComplete="off" list="registered-pumps" className={inputClass} />
+                <datalist id="registered-pumps">
+                    {(pumps ?? []).map((p) => <option key={p.id} value={p.id}>{[p.model, p.clientName].filter(Boolean).join(" · ")}</option>)}
+                </datalist>
             </Field>
 
             <Field label="Panne" required>
@@ -106,8 +125,7 @@ const WorkshopRequest = () => {
             {sales && (
                 <>
                     <Field label="Client">
-                        <input value={client} onChange={(e) => setClient(e.target.value)} disabled={sending}
-                            placeholder="ex. OCP Jorf Lasfar" className={inputClass} />
+                        <ClientPicker value={client} onChange={setClient} disabled={sending} />
                     </Field>
                     <Field label="N° de commande client">
                         <input value={customerOrderNumber} onChange={(e) => setCustomerOrderNumber(e.target.value)} disabled={sending}

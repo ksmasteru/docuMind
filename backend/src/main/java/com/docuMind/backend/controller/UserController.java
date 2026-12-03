@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -23,6 +24,7 @@ import com.docuMind.backend.model.User;
 import com.docuMind.backend.model.UserResponseWrapper;
 import com.docuMind.backend.model.enums.UserRole;
 import com.docuMind.backend.model.UserResponseWrapper.UserInfo;
+import com.docuMind.backend.services.SignatureService;
 import com.docuMind.backend.services.UserService;
 
 import jakarta.validation.Valid;
@@ -34,9 +36,12 @@ import jakarta.validation.constraints.Size;
 @RequestMapping("/api/v1/users")
 public class UserController {
     private final UserService userService;
+    // his drawn signature, « Mon compte » (plan_notifications_registry_stock_signatures.md, §6)
+    private final SignatureService signatureService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, SignatureService signatureService) {
         this.userService = userService;
+        this.signatureService = signatureService;
     }
 
     // 1. GET ALL USERS: GET /api/v1/users
@@ -85,6 +90,34 @@ public class UserController {
         return ResponseEntity.ok(Account.of(userService.getUserByEmail(caller.getName())));
     }
 
+    // GET /api/v1/users/me/signature: his current signature as a PNG; 204 when he has none
+    @GetMapping("/me/signature")
+    public ResponseEntity<byte[]> mySignature(Authentication caller) {
+        return signatureService.current(caller.getName())
+            .map(s -> ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).header("Cache-Control", "no-store").body(s.getImage()))
+            .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    // PUT /api/v1/users/me/signature {image: "data:image/png;base64,…"}: the drawing becomes his signature.
+    // What he signed before keeps the one it was signed with. 400 for an image that isn't a PNG, is too
+    // large (SignatureService.MAX_BYTES) or is empty
+    @PutMapping("/me/signature")
+    public ResponseEntity<Account> saveMySignature(@Valid @RequestBody SignatureDrawing drawing, Authentication caller) {
+        signatureService.save(caller.getName(), drawing.image());
+        return ResponseEntity.ok(Account.of(userService.getUserByEmail(caller.getName())));
+    }
+
+    // DELETE /api/v1/users/me/signature: he signs nothing from now on until he draws one again
+    @DeleteMapping("/me/signature")
+    public ResponseEntity<Account> deleteMySignature(Authentication caller) {
+        signatureService.clear(caller.getName());
+        return ResponseEntity.ok(Account.of(userService.getUserByEmail(caller.getName())));
+    }
+
+    public record SignatureDrawing(
+        @NotBlank(message = "La signature est vide.")
+        String image) {}
+
     public record PasswordChange(
         @NotBlank(message = "Le mot de passe actuel est obligatoire.")
         String currentPassword,
@@ -97,14 +130,15 @@ public class UserController {
     }
 
     // passwordSetBySelf: he chose his password himself (false: a manager or an admin set it; null: not known)
+    // hasSignature: he drew a signature (GET /me/signature returns it)
     public record Account(String id, String name, String firstName, String lastName, String email, UserRole role,
-                          String worksite, Boolean passwordSetBySelf, Instant passwordSetAt)
+                          String worksite, Boolean passwordSetBySelf, Instant passwordSetAt, boolean hasSignature)
     {
         static Account of(User user) {
             return new Account(user.getId(), user.getName(), user.getFirstName(), user.getLastName(), user.getEmail(),
                 user.getRole(), user.getWorksite(),
                 user.getPasswordSetBy() == null ? null : user.getPasswordSetBy().equals(user.getEmail()),
-                user.getPasswordSetAt());
+                user.getPasswordSetAt(), user.getSignatureId() != null);
         }
     }
 

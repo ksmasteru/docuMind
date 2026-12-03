@@ -420,6 +420,50 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(errorFormat, HttpStatus.CONFLICT);
     }
 
+    // no client, pump or spare part with that id
+    @ExceptionHandler(RecordNotFoundException.class)
+    public ResponseEntity<ErrorFormat> handleRecordNotFoundException(RecordNotFoundException ex, WebRequest request)
+    {
+        ErrorFormat errorFormat = new ErrorFormat(
+            LocalDateTime.now(),
+            ex.getMessage(),
+            request.getDescription(false));
+        return new ResponseEntity<>(errorFormat, HttpStatus.NOT_FOUND);
+    }
+
+    // a client number, pump code or part reference already taken
+    @ExceptionHandler(DuplicateRecordException.class)
+    public ResponseEntity<ErrorFormat> handleDuplicateRecordException(DuplicateRecordException ex, WebRequest request)
+    {
+        ErrorFormat errorFormat = new ErrorFormat(
+            LocalDateTime.now(),
+            ex.getMessage(),
+            request.getDescription(false));
+        return new ResponseEntity<>(errorFormat, HttpStatus.CONFLICT);
+    }
+
+    // the stock doesn't allow it (step 13 with parts short, a negative count)
+    @ExceptionHandler(StockException.class)
+    public ResponseEntity<ErrorFormat> handleStockException(StockException ex, WebRequest request)
+    {
+        ErrorFormat errorFormat = new ErrorFormat(
+            LocalDateTime.now(),
+            ex.getMessage(),
+            request.getDescription(false));
+        return new ResponseEntity<>(errorFormat, HttpStatus.CONFLICT);
+    }
+
+    // the drawn signature isn't a PNG, or is too large
+    @ExceptionHandler(InvalidSignatureException.class)
+    public ResponseEntity<ErrorFormat> handleInvalidSignatureException(InvalidSignatureException ex, WebRequest request)
+    {
+        ErrorFormat errorFormat = new ErrorFormat(
+            LocalDateTime.now(),
+            ex.getMessage(),
+            request.getDescription(false));
+        return new ResponseEntity<>(errorFormat, HttpStatus.BAD_REQUEST);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorFormat> handleException(
         Exception ex, WebRequest request)

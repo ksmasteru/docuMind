@@ -98,10 +98,13 @@ accounts. Then it:
 4. runs [forms/server_db_check.sql](forms/server_db_check.sql) and offers to apply the fixes it prints
 5. creates the admin (with `ADMIN_KEY` from `.env`)
 6. creates one account per line of [roles_accounts.txt](roles_accounts.txt)
-7. creates the 8 quality forms in [forms/quality/](forms/quality/) and the workshop forms in
-   [forms/workshop/](forms/workshop/) (the assembly report, RASSN-02); then (7b) makes the 4 control sheets
+7. creates the 8 quality forms in [forms/quality/](forms/quality/), the workshop forms in
+   [forms/workshop/](forms/workshop/) (the assembly report, RASSN-02) and the 5 HSE forms in [forms/hse/](forms/hse/)
+   (checklists pont roulant, gerbeur, meuleuse; permis de feu; SOR); then (7b) makes the 4 control sheets
    fillable by technicians on a server whose forms were created before that
    ([scripts/control_sheets_technicians.sql](scripts/control_sheets_technicians.sql))
+   and (7d) brings the expertise and assembly forms up to date with the meetings of 30/11–02/12/2026
+   ([scripts/reports_improvements_2026-12.sql](scripts/reports_improvements_2026-12.sql))
 8. gives `manager@phova.com` his team: every technician in no team joins it
    ([scripts/team_seed.sql](scripts/team_seed.sql)). Only the first time he gets a team, so
    someone he removed later is not put back. `TEAM_MANAGER=<email>` picks another manager.
@@ -168,7 +171,122 @@ cd /opt/documind && git pull && ./scripts/init-server.sh
 ```
 
 This rebuilds and restarts the stack and re-runs the database check. It also adds any account
-newly listed in `roles_accounts.txt` and any new form in `forms/quality/` or `forms/workshop/`.
+newly listed in `roles_accounts.txt` and any new form in `forms/quality/`, `forms/workshop/` or `forms/hse/`.
+
+To add one form only (or on a local stack): `./scripts/create-form.sh forms/workshop/<file>.json [address]`.
+It asks for an account's email and password, creates the form, and leaves it alone if it already exists.
+
+### Pump documents, spec sheets, chat sources (since 2026-11-24)
+
+Nothing to run by hand ([plan_pump_manuals.md](plan_pump_manuals.md), parts A and B): the backend creates the
+table `pump_model_document`, and step 4's database check knows its values. What changes on the server:
+
+- **Spec sheets:** at its first start the backend installs one « Fiche technique » per model (OTW, OTC, OTS,
+  PHB2, PHB3, PHH, from `backend/src/main/resources/specs/`) into the library: six embedding calls to OpenAI.
+  `docker logs backend | grep "spec sheet"` shows « installed ». If OpenAI was unreachable, the next start tries
+  again. Everyone reads them on the new « Fiches techniques » page; the admin edits or replaces them there, and a
+  redeploy never overwrites the admin's version.
+- **Ticking documents:** on « Importer », the admin ticks the pump models a document serves, and whether it is a
+  PHOVA document or a comparable pump's manual. The documents imported before have no model: tick them on
+  « Documents » (search, then « Modèles »), e.g. AHLSTAR → OTW and HDX → PHB2 as « pompe comparable ». Then remove
+  `rapport_pfa_phova.pdf`, whose figures are now in the spec sheets.
+- **Chat:** the answers' sources are the documents the assistant cited (prompt 2.2), each chip opens it, and
+  « Pratique générale » marks what no document confirms. The answer text still ends with a « sources : » line for
+  the mobile app.
+- The old table `pump_model_manuals` is no longer used (it was always empty); it can stay.
+- **The chat knows the pump** (part C): from a task, its equipment's model (the registered pump's, else the model its
+  code starts with); on « Assistant », the model picked above the chat. It searches that model's documents first,
+  always reads its spec sheet, and labels in amber any value taken from a comparable pump's manual, another model's
+  documentation, or no document at all.
+- **HDX is no longer a pump model** (it is the Flowserve pump behind the PHB2): step 7c of `init-server.sh`
+  (`scripts/hdx_removed.sql`) gives a registered pump whose model was HDX « not known yet » (set it again on
+  « Équipements »), and moves the simulated HDX pumps' alerts to their PHB2 codes.
+- **Only the admin writes to the library:** uploading, scanning a page in and deleting documents answer 403 to
+  every other role, also through the API.
+
+### Notifications, clients and pumps, stock, signatures (since 2026-11-21)
+
+Nothing to run by hand: the backend creates the new tables and columns, and step 4's database check
+knows their values ([plan_notifications_registry_stock_signatures.md](plan_notifications_registry_stock_signatures.md)).
+What changes on the server:
+
+- **Notifications** appear under the new bell in every header at once.
+- **E-mail notifications are off** until an SMTP account is in `.env`. To switch them on, add these keys
+  (they are commented out in `.env.server.example`), then restart the backend
+  (`docker compose -f docker-compose.server.yml up -d backend`):
+
+  ```sh
+  SPRING_MAIL_HOST=smtp.example.com
+  SPRING_MAIL_PORT=587
+  SPRING_MAIL_USERNAME=greensense@phova.com
+  SPRING_MAIL_PASSWORD=…
+  MAIL_FROM=GreenSense 4.0 <greensense@phova.com>
+  ```
+
+  STARTTLS and login are on by default. The links in the e-mails use `FRONT_END_URL`. A refused e-mail is
+  only logged (`docker logs backend | grep "notification e-mail"`), and `/actuator/health` doesn't depend on
+  the SMTP server.
+- **Clients** (Sales), **Équipements** (the registered pumps) and **Magasin** (the storekeeper's spare
+  parts) are new pages. They start empty: Sales enters the clients, the storekeeper the parts and what is
+  on hand.
+- **Signatures:** each person draws theirs in « Mon compte ». Reports sent before keep their QR code's
+  fingerprint and still check as authentic.
+
+### HSE forms (since 2026-12-03)
+
+Five forms rebuilt from PHOVA's paper sheets ([plan_formulaires_hse.md](plan_formulaires_hse.md)), in
+[forms/hse/](forms/hse/): step 7 of `./scripts/init-server.sh` creates them. To add them alone, from `/opt/documind`:
+
+```bash
+for f in forms/hse/*.json; do ./scripts/create-form.sh "$f"; done
+```
+
+(it asks for the admin's email and password once per form; `FORM_EMAIL=… FORM_PASSWORD=…` in front skips the questions).
+
+- **Checklist du pont roulant**, **Check-list du gerbeur semi-électrique**, **Check-list meuleuse**: the original
+  checklist sheet, one per day, every point Bon / Mauvais; a critical point noted Mauvais needs a comment and makes
+  the checklist non conforme. A server that still has the old « Checklist du pont roulant » keeps it (same title).
+- **Permis de feu (travail par point chaud)** (a « Permis de travail ») and **Safety Observation Report (SOR)**:
+  section by section, saved and finished later from « Fiches en cours ».
+- Filled by technicians and managers (and HSE, workshop leads on the full platform; the SOR by every staff role);
+  every report of these forms is read by managers, HSE and workshop leads.
+
+### The list of pumps (since 2026-12-03)
+
+Nothing to run by hand ([plan_liste_pompes.md](plan_liste_pompes.md)). The backend creates the table `pump_catalog` and,
+at every start, loads PHOVA's list (`backend/src/main/resources/catalog/pompes.csv`: 371 pumps, 26 manufacturers,
+taken from `liste_des_pompes.xlsx`). It adds only the rows the table doesn't have yet, so a restart adds nothing twice
+and never removes what managers added. `docker logs backend | grep "pump list"` shows « 371 pump(s) … added » at the
+first start.
+
+- **Where it is offered:** « Fabricant » and « Type » in the « Informations générales », as search fields: on the
+  manager's « Assigner » page and, when the manager left them blank, in the technician's report.
+- **What the manager enters is added to it** when the task is sent: a new type, or a new manufacturer, with or without
+  a type. A manufacturer the list already has keeps the list's spelling (« Flowserve » is added under « FLOWSERVE »),
+  and the same type in another case isn't added twice. The technician's entries are never added.
+- **PHOVA's next version of the list:** replace `pompes.csv` (one « fabricant;type » per line) and deploy. The new
+  rows are added at the next start; rows dropped from the file stay in the table (remove them in `psql` if needed:
+  `DELETE FROM pump_catalog WHERE source = 'LISTE_PHOVA' AND …`).
+
+### Report improvements (since 2026-12-02)
+
+Nothing to run by hand: `./scripts/init-server.sh` covers it (step 7d,
+[plan_ameliorations_rapports_2026-12.md](plan_ameliorations_rapports_2026-12.md)). By hand, from `/opt/documind`:
+
+```bash
+docker compose -f docker-compose.server.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < scripts/reports_improvements_2026-12.sql
+```
+
+- **The expertise reports' forms** (« Rapport d'expertise V2 … »): « Matricule » becomes « Matricule / N° de série »,
+  « N° de commande » becomes « N° de commande / OT », both « Matricule / N° de série » and « Fabricant » become
+  mandatory, the geometric checks take one value each (« Valeur max »), « Synthèse des pièces » becomes
+  « Pièces à changer ». The questions keep their ids: drafts and sent reports stay attached.
+- **The assembly report** (RASSN-02): the « Pompe assemblée » photo moves to the last step.
+- **The task history** has a new event, `EDITED` (a manager's « Modifier le rapport »): the script drops the
+  `task_event.event_type` restriction that doesn't know it, as [forms/server_db_check.sql](forms/server_db_check.sql)
+  would.
+- **New columns** (`task.prefill`, `check_list_submission.part_names`, `pdf_name`, `edited_by`,
+  `previous_submission_id`) are added by Hibernate when the backend starts: nothing to do.
 
 ### Forms for technicians (since 2026-11-21)
 

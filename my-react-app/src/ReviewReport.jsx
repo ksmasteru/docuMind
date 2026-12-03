@@ -7,6 +7,9 @@
 //   approve → POST /api/v1/task/{taskId}/approve     (SUBMITTED -> APPROVED; { comment }: what is done about
 //                                                     a non-conforming report, « Suite donnée », required for one)
 //   return  → POST /api/v1/task/{taskId}/return      (SUBMITTED -> RETURNED, with a comment)
+//   manage  ← GET  /api/v1/submissions/{id}/manage   (for a manager: the PDF's name, « Modifier le rapport » offered or not)
+//           → PUT  /api/v1/submissions/{id}/pdf-name (the name he gives the downloadable PDF, next to the title)
+//   edit    → /review/{id}/modifier                  (EditReport.jsx: a new version of the report, made by the manager)
 //
 // Laid out like the sheet the technician filled, but nothing here can be changed. After a
 // decision the page goes back to the Review list, where the task is gone.
@@ -15,6 +18,7 @@
 import Layout from "./Layout";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Pencil } from "lucide-react";
 import { apiClient } from "./apiClient";
 import { ErrorBanner, SectionLabel } from "./managerUi";
 import { buttonBase, serverMessage } from "./managerUtils";
@@ -69,6 +73,25 @@ export const ReportView = ({ submissionId, children }) => {
     const [report, setReport] = useState(null);
     const [attempt, setAttempt] = useState(0);
     const [loadError, setLoadError] = useState(null);
+    // what a manager may do with it (its PDF's name, « Modifier le rapport »); null while loading or refused
+    const [manage, setManage] = useState(null);
+    const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+
+    useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const { data } = await apiClient.get(`/api/v1/submissions/${submissionId}/manage`);
+                if (!cancelled) setManage(data);
+            }
+            catch (err) {
+                console.log("Error while fetching what the manager may do", err);
+            }
+        };
+        load();
+        return () => { cancelled = true; };
+    }, [submissionId]);
 
     // attempt: bumped by Retry to run this again
     useEffect(() => {
@@ -104,10 +127,30 @@ export const ReportView = ({ submissionId, children }) => {
                 </span>
                 <span className="text-slate-500 dark:text-slate-400">v{report.version}</span>
             </div>
-            <h1 className="mt-2 text-xl font-semibold text-slate-900 dark:text-slate-100">{report.title}</h1>
+            <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+                <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">{report.title}</h1>
+                {/* the manager names the PDF he downloads (meeting of 02/12/2026) */}
+                {manage?.manager && <PdfName submissionId={submissionId} manage={manage} onSaved={(pdfName) => setManage((m) => ({ ...m, pdfName }))} />}
+            </div>
+            {manage?.editedBy && (
+                <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">Version modifiée par {manage.editedBy}, à partir de celle du technicien.</p>
+            )}
             {report.instructions && (
                 <p className="mt-1 whitespace-pre-line text-sm text-slate-500 dark:text-slate-400">{report.instructions}</p>
             )}
+            {/* the manager rewrites the report: a new version, the PDF made from it */}
+            {manage?.manager && (manage.editable ? (
+                <button type="button"
+                    onClick={() => navigate(`/review/${submissionId}/modifier?${new URLSearchParams({
+                        ...(manage.taskId ? { taskId: manage.taskId } : {}),
+                        ...(searchParams.get("title") ? { title: searchParams.get("title") } : {}),
+                    })}`)}
+                    className={`${buttonBase} mt-3 inline-flex items-center gap-1.5 border border-[#1A75BC] text-[#1A75BC] hover:bg-[#1A75BC]/10 dark:border-[#5BC6E8] dark:text-[#5BC6E8]`}>
+                    <Pencil className="h-4 w-4" aria-hidden="true" /> Modifier le rapport
+                </button>
+            ) : manage.notEditable && (
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{manage.notEditable}</p>
+            ))}
         </header>
 
         <dl className={`${cardClass} grid grid-cols-2 gap-x-4 gap-y-3`}>
@@ -147,7 +190,7 @@ export const ReportView = ({ submissionId, children }) => {
             </p>
         </div>
 
-        <ReportPdf submissionId={submissionId} />
+        <ReportPdf submissionId={submissionId} fileName={manage ? `${manage.pdfName || manage.defaultPdfName}.pdf` : null} />
 
         <Trail review={report.review} />
 
@@ -339,7 +382,8 @@ const ChoiceDisplay = ({ label, good, selected }) => {
 };
 
 // The PDF the server builds from the same report, shown as page images, plus a download.
-const ReportPdf = ({ submissionId }) => {
+// fileName: the name the manager gave the PDF (or its default one); else the server's
+const ReportPdf = ({ submissionId, fileName = null }) => {
     const [pages, setPages] = useState(null); // base64 PNGs; null while loading
     const [attempt, setAttempt] = useState(0);
     const [previewError, setPreviewError] = useState(false);
@@ -376,7 +420,9 @@ const ReportPdf = ({ submissionId }) => {
             const response = await apiClient.get(`/api/v1/submissions/${submissionId}/pdf`, { responseType: "blob" });
             // the server's name ("checklist-MP1-12-10-2026.pdf"), when CORS lets the header through
             const disposition = response.headers["content-disposition"] ?? "";
-            const name = disposition.match(/filename="([^"]+)"/)?.[1] ?? `checklist-${submissionId}.pdf`;
+            const utf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+            const name = fileName ?? (utf8 ? decodeURIComponent(utf8) : null)
+                ?? disposition.match(/filename="([^"]+)"/)?.[1] ?? `checklist-${submissionId}.pdf`;
             const url = URL.createObjectURL(response.data);
             const a = document.createElement("a");
             a.href = url;
@@ -417,6 +463,46 @@ const ReportPdf = ({ submissionId }) => {
                 className="mt-3 w-full rounded-lg border border-slate-200 bg-white dark:border-slate-700" />
         ))}
     </div>)
+};
+
+// The name of the downloadable PDF, next to the report's title: the manager's, or the default one shown as a hint.
+// Saved with the report (PUT /api/v1/submissions/{id}/pdf-name); blank goes back to the default one
+const PdfName = ({ submissionId, manage, onSaved }) => {
+    const [name, setName] = useState(manage.pdfName ?? "");
+    const [state, setState] = useState("idle"); // idle | saving | saved | error
+    const changed = name.trim() !== (manage.pdfName ?? "");
+    const save = async () => {
+        setState("saving");
+        try {
+            const { data } = await apiClient.put(`/api/v1/submissions/${submissionId}/pdf-name`, { name: name.trim() });
+            const saved = name.trim() ? data.pdfName : "";
+            setName(saved);
+            onSaved(saved || null);
+            setState("saved");
+        }
+        catch (err) {
+            console.log("Error while naming the PDF", err);
+            setState("error");
+        }
+    };
+    return (
+        <div className="w-full max-w-sm">
+            <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400" htmlFor="pdf-name">Nom du PDF</label>
+            <div className="mt-1 flex items-center gap-2">
+                <input id="pdf-name" value={name} maxLength={150} onChange={(e) => { setName(e.target.value); setState("idle"); }}
+                    onKeyDown={(e) => { if (e.key === "Enter" && changed) save(); }}
+                    placeholder={manage.defaultPdfName}
+                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100" />
+                <span className="text-sm text-slate-500 dark:text-slate-400">.pdf</span>
+                <button type="button" onClick={save} disabled={!changed || state === "saving"}
+                    className={`${buttonBase} bg-[#1A75BC] text-white hover:bg-[#0F2A49]`}>
+                    {state === "saving" ? "…" : "Enregistrer"}
+                </button>
+            </div>
+            {state === "saved" && <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">Nom enregistré : le PDF se télécharge sous ce nom.</p>}
+            {state === "error" && <p className="mt-1 text-xs text-red-700 dark:text-red-300">Le nom n'a pas pu être enregistré. Réessayez.</p>}
+        </div>
+    );
 };
 
 // Approve, or send back with what to redo. send(action, comment): "approve" | "return", resolves

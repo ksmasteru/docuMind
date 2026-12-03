@@ -139,3 +139,11 @@ their wizard and PDF layout, but none of their wording:
 - **Wizard:** dictation now expects the form's own words (`vocabularyFor` in `reportV2.js`): the assembly report's
   parts and checks from RASSN-02, not a teardown's (« roue usée, aubes cassées… »). The last page says « Une page
   non renseignée… » instead of « Une pièce non inspectée… ».
+
+## A real report for the presentation (23 November 2026)
+
+« Rapport d'assemblage pompe » sent through the local app as the technician `hicham` (form created with
+`scripts/create-form.sh`, submission d5f20168…, status CONFORME), with the paper report's values and its 11 photos.
+The PDF the app generated is in `~/Desktop/presentation/Rapport d'assemblage pompe WH.MO.00533 OTC450-50 (GreenSense).pdf`
+(14 pages). It went through the whole path the wizard uses: photos uploaded to `/api/v1/images`, answers sent to
+`/api/v1/submissions`, PDF from `/api/v1/submissions/{id}/pdf`.

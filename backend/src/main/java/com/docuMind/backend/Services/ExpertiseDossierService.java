@@ -80,12 +80,17 @@ public class ExpertiseDossierService {
     private final QuoteRepository quoteRepository;
     private final UserRepository userRepository;
 
+    // the validators' drawn signatures, for « Validation du dossier » (§6 of plan_notifications_registry_stock_signatures.md)
+    private final SignatureService signatureService;
+
     public ExpertiseDossierService(InterventionService interventionService, SubmissionService submissionService,
                                    QuoteService quoteService, SubmissionPdfService pdfService,
                                    SubmissionRepository submissionRepository, TaskRepository taskRepository,
                                    InterventionRepository interventionRepository, InterventionEventRepository eventRepository,
-                                   QuoteRepository quoteRepository, UserRepository userRepository)
+                                   QuoteRepository quoteRepository, UserRepository userRepository,
+                                   SignatureService signatureService)
     {
+        this.signatureService = signatureService;
         this.interventionService = interventionService;
         this.submissionService = submissionService;
         this.quoteService = quoteService;
@@ -103,6 +108,18 @@ public class ExpertiseDossierService {
     // The caller has already been allowed to read the report (SubmissionService.getReport).
     @Transactional(readOnly = true)
     public Trace traceOf(String submissionId)
+    {
+        Trace trace = baseTrace(submissionId);
+        // a version the manager wrote (« Modifier le rapport »): who, and when
+        CheckListSubmission submission = submissionRepository.findById(submissionId).orElse(null);
+        if (submission == null || submission.getEditedBy() == null)
+            return trace;
+        Map<String, String> names = new HashMap<>();
+        return trace.withEditor(nameOf(submission.getEditedBy(), names),
+                submission.getSubmittedAt() == null ? null : dayTime(submission.getSubmittedAt()));
+    }
+
+    private Trace baseTrace(String submissionId)
     {
         String now = Instant.now().atZone(SITE_ZONE).format(DAY_TIME);
         CheckListSubmission submission = submissionRepository.findById(submissionId).orElse(null);
@@ -192,13 +209,15 @@ public class ExpertiseDossierService {
         Photo after = firstPhoto(mounting, ExpertiseReportV2.ASSEMBLED);
         List<Field> facts = new ArrayList<>();
         addFact(facts, "Client", details.client() != null ? details.client() : first == null ? null : first.identityValue("Client"));
+        // the registered client's number (Sales, step 1), toAdd.md: « ça s'ajoute au dossier »
+        addFact(facts, "N° client", details.clientNumber());
         addFact(facts, "Site / entité", first == null ? null : first.identityValue("Entité"));
         addFact(facts, "Équipement", details.equipmentId());
         addFact(facts, "Type de pompe", pumpType);
         addFact(facts, "Fabricant", first == null ? null : first.identityValue("Fabricant"));
         addFact(facts, "Fluide pompé", first == null ? null : first.identityValue("Fluide pompé"));
         addFact(facts, "N° de commande", details.customerOrderNumber() != null ? details.customerOrderNumber()
-                : first == null ? null : first.identityValue("N° de commande"));
+                : first == null ? null : first.identityValue("N° de commande / OT", "N° de commande"));
         addFact(facts, "N° d'opération", first == null ? null : first.identityValue("N° d'opération"));
         addFact(facts, "Motif", details.fault());
 
@@ -280,7 +299,10 @@ public class ExpertiseDossierService {
     private static List<Photo> photos(ExpertiseReportV2 report, String section)
     {
         if (report == null) return List.of();
-        return report.sections().stream().filter(s -> s.name().equals(section))
+        // the pump as received is shown with the identification, apart from the chapters
+        java.util.stream.Stream<ExpertiseReportV2.Section> all = report.reception() == null ? report.sections().stream()
+                : java.util.stream.Stream.concat(java.util.stream.Stream.of(report.reception()), report.sections().stream());
+        return all.filter(s -> s.name().equals(section))
                 .flatMap(s -> s.cards().stream()).flatMap(c -> c.photos().stream()).toList();
     }
 
@@ -506,16 +528,20 @@ public class ExpertiseDossierService {
     private List<Signature> signatures(InterventionDetails details, ExpertiseReportV2 dismantling, ExpertiseReportV2 mounting,
                                        Map<String, String> names)
     {
+        // each box's drawn signature: the technicians' as stamped on their reports, the others' as stamped
+        // on the step they validated
         List<Signature> out = new ArrayList<>();
-        if (dismantling != null) out.add(new Signature("Technicien · démontage", dismantling.inspector(), dayOf(dismantling.submittedAt())));
-        if (mounting != null) out.add(new Signature("Technicien · montage", mounting.inspector(), dayOf(mounting.submittedAt())));
+        if (dismantling != null) out.add(new Signature("Technicien · démontage", dismantling.inspector(), dayOf(dismantling.submittedAt()),
+                dismantling.signatures() == null ? null : dismantling.signatures().author()));
+        if (mounting != null) out.add(new Signature("Technicien · montage", mounting.inspector(), dayOf(mounting.submittedAt()),
+                mounting.signatures() == null ? null : mounting.signatures().author()));
         InterventionDetails.Event control = lastEvent(details, WorkshopStep.CONTROLE_FINAL);
         out.add(new Signature("Responsable atelier", control == null ? null : nameOf(control.actorEmail(), names),
-                control == null ? null : day(control.occurredAt())));
+                control == null ? null : day(control.occurredAt()), control == null ? null : signatureService.dataUri(control.signatureId())));
         InterventionDetails.Event closing = lastEvent(details, WorkshopStep.DOSSIER_FINAL);
         out.add(new Signature("Chef de projet", closing == null ? null : nameOf(closing.actorEmail(), names),
-                closing == null ? null : day(closing.occurredAt())));
-        out.add(new Signature("Client · réception", null, null));
+                closing == null ? null : day(closing.occurredAt()), closing == null ? null : signatureService.dataUri(closing.signatureId())));
+        out.add(new Signature("Client · réception", null, null, null));
         return out;
     }
 

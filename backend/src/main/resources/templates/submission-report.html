@@ -155,6 +155,10 @@
     }
     .signature .value { font-weight: bold; font-size: 9pt; }
     .signature .visa  { height: 12mm; }
+    /* the drawn signatures (SignatureService): the author's, then the reviewer's once validated */
+    .signature .sig { height: 11mm; max-width: 45mm; vertical-align: middle; }
+    .signature .approved { display: inline-block; vertical-align: middle; margin-left: 3mm; font-size: 8pt; }
+    .signature .approved .sig { height: 9mm; margin-left: 1.5mm; }
 
     .remarks { margin-top: 4mm; page-break-inside: avoid; }
     .remarks td { padding: 2mm 3mm; height: 18mm; vertical-align: top; }
@@ -271,7 +275,13 @@
     </tr>
     <tr>
       <td class="band visa">Visa</td>
-      <td class="visa" th:text="${review != null and review.state == 'APPROVED' ? 'Validé électroniquement par ' + review.reviewer + ' le ' + review.reviewedAt : ''}"></td>
+      <td class="visa">
+        <img th:if="${signatures != null and signatures.author != null}" th:src="${signatures.author}" class="sig" alt="Signature" />
+        <span th:if="${review != null and review.state == 'APPROVED'}" class="approved">
+          <span th:text="${'Validé électroniquement par ' + review.reviewer + ' le ' + review.reviewedAt}">Validé électroniquement par …</span>
+          <img th:if="${signatures != null and signatures.reviewer != null}" th:src="${signatures.reviewer}" class="sig" alt="Signature du valideur" />
+        </span>
+      </td>
     </tr>
   </table>
 
