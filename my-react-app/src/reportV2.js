@@ -94,21 +94,27 @@ const spokenSymbols = (text) => text
     .replace(/\s+%/g, "%");
 // "03 xyp 03" → "03XYP03", "11 25 11 30" → "11251130"
 const compactCode = (text) => spokenSymbols(text).toUpperCase().replace(/\s*-\s*/g, "-").replace(/\s+/g, "");
+// A work order, said as letters then digits in groups, with pauses: "WO RO 05 52 14", "W.O. R.O. 055 214",
+// "double v o r o 05 52 14", "Wo-Ro, 05-52-14" → "WO-RO-055214". Every separator goes, the groups of
+// digits are joined; the number alone gets its prefix.
+const workOrder = (t) => {
+    const bare = spokenSymbols(t).toUpperCase().replace(/DOUBLE[\s-]*V[ÉE]?\b/g, "W").replace(/[^A-Z0-9]/g, "");
+    const number = bare.match(/^(?:WORO|WO|RO)?(\d+)$/)?.[1];
+    return number ? `WO-RO-${number}` : compactCode(t);
+};
 const FIELD_FORMATS = {
     "Informations générales : N° de commande": {
         example: "4000XXXX", spoken: ["40001523", "40002871", "40000964"],
         tidy: (t) => t.replace(/\D/g, "") || t,
     },
+    // « N° de commande / OT » (meeting of 30/11/2026): an order number, or a work order that keeps its letters
+    "Informations générales : N° de commande / OT": {
+        example: "4000XXXX ou WO-RO-055xxx", spoken: ["40001523", "WO-RO-055214", "40002871"],
+        tidy: (t) => (/[a-z]/i.test(t.replace(/\b(tirets?|pour\s*cents?)\b/gi, "")) ? workOrder(t) : t.replace(/\D/g, "") || t),
+    },
     "Informations générales : N° d'opération": {
         example: "WO-RO-055xxx", spoken: ["WO-RO-055214", "WO-RO-055307", "WO-RO-055482"],
-        // Said as letters then digits in groups, with pauses: "WO RO 05 52 14", "W.O. R.O. 055 214",
-        // "double v o r o 05 52 14", "Wo-Ro, 05-52-14" → "WO-RO-055214". Every separator goes, the groups of
-        // digits are joined; the number alone gets its prefix.
-        tidy: (t) => {
-            const bare = spokenSymbols(t).toUpperCase().replace(/DOUBLE[\s-]*V[ÉE]?\b/g, "W").replace(/[^A-Z0-9]/g, "");
-            const number = bare.match(/^(?:WORO|WO|RO)?(\d+)$/)?.[1];
-            return number ? `WO-RO-${number}` : compactCode(t);
-        },
+        tidy: (t) => workOrder(t),
     },
     "Informations générales : Matricule": {
         example: "11xx11xx", spoken: ["11251130", "11481107", "11032196"],
@@ -143,7 +149,11 @@ const FIELD_FORMATS = {
         tidy: compactCode,
     },
 };
-const ALIASES = { "Informations générales : Matricule équipement": "Informations générales : Matricule" };
+const ALIASES = {
+    "Informations générales : Matricule équipement": "Informations générales : Matricule",
+    // renamed on 30/11/2026: the same format
+    "Informations générales : Matricule / N° de série": "Informations générales : Matricule",
+};
 export const formatOf = (q) => {
     const { rubrique, field } = splitLabel(q.labelFr);
     const key = `${rubrique} : ${field}`;
@@ -207,12 +217,15 @@ export const emptyValue = (type) => {
         // what's ticked; a value typed with « + Autre » is ticked like the listed ones (otherOf)
         case "MULTI_CHOICE": return { selected: [] };
         case "SINGLE_CHOICE": return { selected: null };
-        case "MEASURE": return { readings: [] };
+        case "MEASURE": return { readings: [], na: false };
         case "PARTS_SUMMARY": return { rows: [] };
         case "TABLE": return { rows: [] };
         default: return "";
     }
 };
+
+// a measure of one value (the geometric checks: « Valeur max »)
+export const isSingleMeasure = (q) => q?.answerType === "MEASURE" && Number(optionsOf(q).maxReadings) === 1;
 
 // ---------------------------------------------------------------- tables (the quality control sheets)
 
@@ -247,10 +260,10 @@ export const tableResult = (options, row) => {
     return measured >= nominal + min - 1e-9 && measured <= nominal + max + 1e-9 ? "Conforme" : "Non conforme";
 };
 
-// a typed reading: "0,05" or "0.05" → 0.05; null if it isn't a number
+// a typed reading: "0,05", "0.05", "0,05 mm", ",05", "−0,02" → a number; null if it isn't one
 export const readingOf = (text) => {
-    const clean = String(text ?? "").trim().replace(/\s/g, "").replace(",", ".");
-    return /^-?\d+(\.\d+)?$/.test(clean) ? Number(clean) : null;
+    const clean = String(text ?? "").trim().replace(/\s/g, "").replace(/mm$/i, "").replace("\u2212", "-").replace(",", ".");
+    return /^-?(\d+(\.\d*)?|\.\d+)$/.test(clean) ? Number(clean) : null;
 };
 
 // the mean, 3 decimals at most, like the server; null without readings
@@ -269,7 +282,7 @@ export const isAnswered = (q, answer) => {
         case "IMAGE": return (v ?? []).length > 0;
         case "MULTI_CHOICE": return (v?.selected?.length ?? 0) > 0;
         case "SINGLE_CHOICE": return !!v?.selected;
-        case "MEASURE": return (v?.readings ?? []).some((r) => readingOf(r) !== null);
+        case "MEASURE": return !!v?.na || (v?.readings ?? []).some((r) => readingOf(r) !== null);
         case "PARTS_SUMMARY": return (v?.rows ?? []).some((r) => r.description?.trim());
         case "TABLE": return (v?.rows ?? []).some((r) => isRowFilled(optionsOf(q), r));
         default: return !!(v ?? "").toString().trim();
@@ -338,6 +351,7 @@ const valueOut = (q, value) => {
             return JSON.stringify({ selected: listed, other });
         }
         case "MEASURE": {
+            if (value?.na) return JSON.stringify({ readings: [], na: true });
             const readings = (value?.readings ?? []).map(readingOf).filter((n) => n !== null);
             if (!readings.length) return "";
             return JSON.stringify(value?.out ? { readings, out: true } : { readings });
@@ -364,7 +378,7 @@ const valueOut = (q, value) => {
 };
 
 // the request (SubmissionRequest): every question answered or blank, the added parts, the task
-export const requestBody = ({ template, answers, extraParts, remarks, taskId }) => {
+export const requestBody = ({ template, answers, extraParts, remarks, taskId, partNames = {} }) => {
     const equipmentQ = metaQuestion(template.questions, "equipment");
     const dateQ = metaQuestion(template.questions, "inspectionDate");
     return {
@@ -391,6 +405,7 @@ export const requestBody = ({ template, answers, extraParts, remarks, taskId }) 
                 recommendationOther: recommendation.other,
             };
         }),
+        partNames: Object.fromEntries(Object.entries(partNames).filter(([, name]) => name?.trim()).map(([page, name]) => [page, name.trim()])),
     };
 };
 
@@ -405,12 +420,12 @@ const tableRecommendation = (text) => {
     return text ?? "";
 };
 
-export const summaryRowsFrom = (pages, answers, extraParts) => {
+export const summaryRowsFrom = (pages, answers, extraParts, partNames = {}) => {
     const rows = [];
     pages.filter((p) => p.page).forEach((p) => {
         const rec = p.questions.find((q) => q.answerType === "SINGLE_CHOICE" && splitLabel(q.labelFr).field === "Recommandation");
         const chosen = rec && chosenOf(answers[rec.id]?.value);
-        if (chosen) rows.push({ description: p.page, recommendation: tableRecommendation(chosen) });
+        if (chosen) rows.push({ description: partNameOf(p, partNames), recommendation: tableRecommendation(chosen) });
     });
     extraParts.forEach((part) => {
         const chosen = chosenOf(part.recommendation);
@@ -438,10 +453,11 @@ const DRAFT_VERSION = 1;
 const photoForDraft = (p) => ({ key: p.key, imageId: p.imageId, title: p.title ?? "", comment: p.comment ?? "" });
 const photosForDraft = (list) => (list ?? []).filter((p) => p.imageId && p.status === "done").map(photoForDraft);
 
-export const draftPayload = ({ answers, extraParts, remarks, index }) => JSON.stringify({
+export const draftPayload = ({ answers, extraParts, remarks, index, partNames = {} }) => JSON.stringify({
     v: DRAFT_VERSION,
     index,
     remarks,
+    partNames,
     answers: Object.fromEntries(Object.entries(answers).map(([id, a]) =>
         [id, Array.isArray(a.value) ? { ...a, value: photosForDraft(a.value) } : a])),
     extraParts: extraParts.map((p) => ({ ...p, photos: photosForDraft(p.photos) })),
@@ -470,7 +486,79 @@ export const restoreDraft = (payload, template, fresh) => {
     const extraParts = Array.isArray(saved.extraParts)
         ? saved.extraParts.map((p) => ({ ...newExtraPart(p.key), ...p, photos: (p.photos ?? []).map(photoFromDraft) }))
         : [];
-    return { answers, extraParts, remarks: typeof saved.remarks === "string" ? saved.remarks : "", index: Number(saved.index) || 0 };
+    const partNames = saved.partNames && typeof saved.partNames === "object" ? saved.partNames : {};
+    return { answers, extraParts, remarks: typeof saved.remarks === "string" ? saved.remarks : "", index: Number(saved.index) || 0, partNames };
+};
+
+// ---------------------------------------------------------------- parts renamed (meeting of 02/12/2026)
+
+// the rubriques whose pages are parts of the pump, and may be renamed (as StructuredAnswers.RENAMABLE)
+export const RENAMABLE_RUBRIQUES = ["Inspection des pièces", "Garniture mécanique"];
+
+// a page's key among the renamed parts: "Inspection des pièces > Corps de pompe"; null for a page that isn't a part
+export const partKeyOf = (page) => (page?.page && !page.extra && RENAMABLE_RUBRIQUES.includes(page.rubrique)
+    && page.page.toLowerCase() !== "identification" ? `${page.rubrique} > ${page.page}` : null);
+
+// the part's name as shown: renamed, or the form's
+export const partNameOf = (page, partNames = {}) => {
+    const key = partKeyOf(page);
+    return (key && partNames[key]?.trim()) || page.page;
+};
+
+// ---------------------------------------------------------------- before sending
+
+// a measure holding a value that isn't a number: it would be left out of the report
+export const measureProblems = (questions, answers) => questions
+    .filter((q) => q.answerType === "MEASURE" && !answers[q.id]?.value?.na)
+    .flatMap((q) => (answers[q.id]?.value?.readings ?? []).filter((r) => String(r).trim() && readingOf(r) === null)
+        .map((reading) => ({ q, reading })));
+
+// the mandatory fields left blank (options.required)
+export const requiredMissing = (questions, answers) => questions
+    .filter((q) => optionsOf(q).required && !isAnswered(q, answers[q.id]));
+
+// ---------------------------------------------------------------- a report as stored, back in the form
+
+// The form's state from a sent report as stored (GET /api/v1/submissions/{id}/edit: each answer's stored value,
+// the added parts as JSON, the renamed parts): what the manager edits (« Modifier le rapport »).
+// The photos come back uploaded (their previews are fetched again, url null until then).
+export const stateFromStored = (template, stored, fresh, key) => {
+    const answers = { ...fresh };
+    const byItem = Object.fromEntries((stored.answers ?? []).map((a) => [a.itemId, a]));
+    const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
+    const photo = (p) => ({ key: key(), imageId: p.imageId, title: p.title ?? "", comment: p.comment ?? "", status: "done", url: null, error: null });
+    const typed = (other) => String(other ?? "").split(";").map((t) => t.trim()).filter(Boolean);
+    template.questions.forEach((q) => {
+        const a = byItem[q.id];
+        if (!a) return;
+        const raw = a.value;
+        let value = fresh[q.id]?.value;
+        if (raw !== null && raw !== undefined && raw !== "") {
+            const data = parse(raw);
+            switch (q.answerType) {
+                case "IMAGE": value = Array.isArray(data) ? data.map(photo) : String(raw).split(",").filter(Boolean).map((id) => photo({ imageId: id.trim() })); break;
+                case "MULTI_CHOICE": value = { selected: [...(data?.selected ?? []), ...typed(data?.other)] }; break;
+                case "SINGLE_CHOICE": value = { selected: data?.selected ?? data?.other ?? null }; break;
+                case "MEASURE": value = { readings: (data?.readings ?? []).map((n) => String(n).replace(".", ",")), out: !!data?.out, na: !!data?.na }; break;
+                case "PARTS_SUMMARY": value = { rows: (data?.rows ?? []).map((r) => newSummaryRow({
+                    quantity: r.quantity === null || r.quantity === undefined ? "" : String(r.quantity), description: r.description ?? "",
+                    code: r.code ?? "", recommendation: r.recommendation ?? "", decision: r.decision ?? "", remark: r.remark ?? "" })) }; break;
+                case "TABLE": value = { rows: (data?.rows ?? []).map((r) => ({ ...newTableRow(),
+                    ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === null || v === undefined ? "" : String(v).replace(/^(-?\d+)\.(\d+)$/, "$1,$2")])) })) }; break;
+                default: value = String(raw);
+            }
+        }
+        answers[q.id] = { ...fresh[q.id], value, comment: a.comment ?? "" };
+    });
+    const parts = (parse(stored.extraParts) ?? []).map((p) => ({
+        ...newExtraPart(key()),
+        name: p.name ?? "",
+        photos: (p.photos ?? []).map(photo),
+        findings: { selected: [...(p.findings ?? []), ...typed(p.findingsOther)] },
+        comment: p.comment ?? "",
+        recommendation: { selected: p.recommendation ?? p.recommendationOther ?? null },
+    }));
+    return { answers, extraParts: parts, remarks: stored.remarks ?? "", index: 0, partNames: stored.partNames ?? {} };
 };
 
 // ---------------------------------------------------------------- searchable lists

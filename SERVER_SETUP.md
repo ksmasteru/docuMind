@@ -102,6 +102,8 @@ accounts. Then it:
    [forms/workshop/](forms/workshop/) (the assembly report, RASSN-02); then (7b) makes the 4 control sheets
    fillable by technicians on a server whose forms were created before that
    ([scripts/control_sheets_technicians.sql](scripts/control_sheets_technicians.sql))
+   and (7d) brings the expertise and assembly forms up to date with the meetings of 30/11–02/12/2026
+   ([scripts/reports_improvements_2026-12.sql](scripts/reports_improvements_2026-12.sql))
 8. gives `manager@phova.com` his team: every technician in no team joins it
    ([scripts/team_seed.sql](scripts/team_seed.sql)). Only the first time he gets a team, so
    someone he removed later is not put back. `TEAM_MANAGER=<email>` picks another manager.
@@ -170,6 +172,15 @@ cd /opt/documind && git pull && ./scripts/init-server.sh
 This rebuilds and restarts the stack and re-runs the database check. It also adds any account
 newly listed in `roles_accounts.txt` and any new form in `forms/quality/` or `forms/workshop/`.
 
+### HSE forms (since 2026-12-03)
+
+Five forms rebuilt from PHOVA's paper sheets, in [forms/hse/](forms/hse/): « Checklist du pont roulant »,
+« Check-list du gerbeur semi-électrique », « Check-list meuleuse » (one per day, every point Bon / Mauvais, a critical
+Mauvais needs a comment), « Permis de feu (travail par point chaud) » and « Safety Observation Report (SOR) » (section
+by section, saved and finished later from « Fiches en cours »). Step 7 of `./scripts/init-server.sh` creates them
+(`git pull` on `rapports`, then the script); a form whose title is already active is left as it is. Technicians and
+managers fill them; managers read every report sent with them.
+
 ### No `analysis-service` on the report platform (since 2026-11-25)
 
 Nothing to run by hand. The stack no longer has the Python `analysis-service`: it only read CSV/Excel uploads,
@@ -177,6 +188,43 @@ which the platform doesn't use, and its image failed to build when PyPI was slow
 with `--remove-orphans`, so the old container is removed on the next update. Volumes are left alone. « Importer »
 now takes PDF, TXT and MD only, and the backend refuses a spreadsheet. An `ANALYSIS_HOST` line left in `.env` is
 harmless. ([plan_remove_analysis_service.md](plan_remove_analysis_service.md))
+
+### The list of pumps (since 2026-12-03)
+
+Nothing to run by hand ([plan_liste_pompes.md](plan_liste_pompes.md)). The backend creates the table `pump_catalog` and,
+at every start, loads PHOVA's list (`backend/src/main/resources/catalog/pompes.csv`: 371 pumps, 26 manufacturers,
+taken from `liste_des_pompes.xlsx`). It adds only the rows the table doesn't have yet, so a restart adds nothing twice
+and never removes what managers added. `docker logs backend | grep "pump list"` shows « 371 pump(s) … added » at the
+first start.
+
+- **Where it is offered:** « Fabricant » and « Type » in the « Informations générales », as search fields: on the
+  manager's « Assigner » page and, when the manager left them blank, in the technician's report.
+- **What the manager enters is added to it** when the task is sent: a new type, or a new manufacturer, with or without
+  a type. A manufacturer the list already has keeps the list's spelling (« Flowserve » is added under « FLOWSERVE »),
+  and the same type in another case isn't added twice. The technician's entries are never added.
+- **PHOVA's next version of the list:** replace `pompes.csv` (one « fabricant;type » per line) and deploy. The new
+  rows are added at the next start; rows dropped from the file stay in the table (remove them in `psql` if needed:
+  `DELETE FROM pump_catalog WHERE source = 'LISTE_PHOVA' AND …`).
+
+### Report improvements (since 2026-12-02)
+
+Nothing to run by hand: `./scripts/init-server.sh` covers it (step 7d,
+[plan_ameliorations_rapports_2026-12.md](plan_ameliorations_rapports_2026-12.md)). By hand, from `/opt/documind`:
+
+```bash
+docker compose -f docker-compose.server.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < scripts/reports_improvements_2026-12.sql
+```
+
+- **The expertise reports' forms** (« Rapport d'expertise V2 … »): « Matricule » becomes « Matricule / N° de série »,
+  « N° de commande » becomes « N° de commande / OT », both « Matricule / N° de série » and « Fabricant » become
+  mandatory, the geometric checks take one value each (« Valeur max »), « Synthèse des pièces » becomes
+  « Pièces à changer ». The questions keep their ids: drafts and sent reports stay attached.
+- **The assembly report** (RASSN-02): the « Pompe assemblée » photo moves to the last step.
+- **The task history** has a new event, `EDITED` (a manager's « Modifier le rapport »): the script drops the
+  `task_event.event_type` restriction that doesn't know it, as [forms/server_db_check.sql](forms/server_db_check.sql)
+  would.
+- **New columns** (`task.prefill`, `check_list_submission.part_names`, `pdf_name`, `edited_by`,
+  `previous_submission_id`) are added by Hibernate when the backend starts: nothing to do.
 
 ### Forms for technicians (since 2026-11-21)
 

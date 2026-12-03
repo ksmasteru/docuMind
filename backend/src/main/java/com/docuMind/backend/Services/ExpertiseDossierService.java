@@ -104,6 +104,18 @@ public class ExpertiseDossierService {
     @Transactional(readOnly = true)
     public Trace traceOf(String submissionId)
     {
+        Trace trace = baseTrace(submissionId);
+        // a version the manager wrote (« Modifier le rapport »): who, and when
+        CheckListSubmission submission = submissionRepository.findById(submissionId).orElse(null);
+        if (submission == null || submission.getEditedBy() == null)
+            return trace;
+        Map<String, String> names = new HashMap<>();
+        return trace.withEditor(nameOf(submission.getEditedBy(), names),
+                submission.getSubmittedAt() == null ? null : dayTime(submission.getSubmittedAt()));
+    }
+
+    private Trace baseTrace(String submissionId)
+    {
         String now = Instant.now().atZone(SITE_ZONE).format(DAY_TIME);
         CheckListSubmission submission = submissionRepository.findById(submissionId).orElse(null);
         if (submission == null || submission.getTaskId() == null)
@@ -198,7 +210,7 @@ public class ExpertiseDossierService {
         addFact(facts, "Fabricant", first == null ? null : first.identityValue("Fabricant"));
         addFact(facts, "Fluide pompé", first == null ? null : first.identityValue("Fluide pompé"));
         addFact(facts, "N° de commande", details.customerOrderNumber() != null ? details.customerOrderNumber()
-                : first == null ? null : first.identityValue("N° de commande"));
+                : first == null ? null : first.identityValue("N° de commande / OT", "N° de commande"));
         addFact(facts, "N° d'opération", first == null ? null : first.identityValue("N° d'opération"));
         addFact(facts, "Motif", details.fault());
 
@@ -280,7 +292,10 @@ public class ExpertiseDossierService {
     private static List<Photo> photos(ExpertiseReportV2 report, String section)
     {
         if (report == null) return List.of();
-        return report.sections().stream().filter(s -> s.name().equals(section))
+        // the pump as received is shown with the identification, apart from the chapters
+        java.util.stream.Stream<ExpertiseReportV2.Section> all = report.reception() == null ? report.sections().stream()
+                : java.util.stream.Stream.concat(java.util.stream.Stream.of(report.reception()), report.sections().stream());
+        return all.filter(s -> s.name().equals(section))
                 .flatMap(s -> s.cards().stream()).flatMap(c -> c.photos().stream()).toList();
     }
 

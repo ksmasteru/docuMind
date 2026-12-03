@@ -66,9 +66,11 @@ public class CheckListTemplateService{
     //   mayOpen  the form's page: his role may, or one of his tasks names it (the page only knows the form)
     //   mayFill  sending or previewing a report: his role may, or the task it answers (taskId) is his and names
     //            this form. A report without a task: his role only
+    //            A manager opens any form: he fills an expertise report's « Informations générales » when he sends
+    //            it, and rewrites a report he reviews (« Modifier le rapport »)
     public boolean mayOpen(CheckListTemplate template, String userId)
     {
-        return template.canFill(roleOf(userId))
+        return template.canFill(roleOf(userId)) || roleOf(userId) == com.docuMind.backend.model.enums.UserRole.MANAGER
             || taskRepository.existsByTechnicianEmailAndTemplateId(userId, template.getId());
     }
 

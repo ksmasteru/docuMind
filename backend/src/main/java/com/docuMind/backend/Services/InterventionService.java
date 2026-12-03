@@ -360,7 +360,7 @@ public class InterventionService {
         // createNewTask checks the technician's role and the form; the manager is the Workshop Lead
         String taskId = taskService.createNewTask(new TaskCreationDto(order.title().strip(), order.taskType(),
                 order.technicianEmail().strip(), intervention.getEquipmentId(), clean(order.instructions()),
-                order.dueDate(), order.priority(), order.templateId().strip()), caller);
+                order.dueDate(), order.priority(), order.templateId().strip(), null), caller);
 
         // the task belongs to the intervention's next step (8 / 16), for good: the intervention's taskId
         // moves on at step 15, this link doesn't

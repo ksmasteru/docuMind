@@ -1,0 +1,203 @@
+{
+  "title": "Safety Observation Report (SOR)",
+  "type": "INSPECTION",
+  "instructions": "Signalez une action dangereuse, une condition dangereuse ou une bonne pratique, avec des photos avant / après. Enregistrez la fiche, puis complétez la clôture quand les actions sont jugées.",
+  "paperReference": null,
+  "paperEdition": null,
+  "paperDate": null,
+  "layout": "CONTROL_SHEET",
+  "fillRoles": [
+    "USER",
+    "MANAGER",
+    "SALES",
+    "BUSINESS_OPS",
+    "CONTRACT_ADMIN",
+    "PROJECT_LEAD",
+    "WORKSHOP_LEAD",
+    "HSE",
+    "STOREKEEPER",
+    "QUALITY",
+    "BILLING"
+  ],
+  "readRoles": [
+    "HSE",
+    "WORKSHOP_LEAD",
+    "MANAGER"
+  ],
+  "items": [
+    {
+      "labelFr": "Observation : Observateur",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Équipe",
+          "Visiteur"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Observation : Lieu",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "meta": "equipment",
+        "group": "Lieu"
+      }
+    },
+    {
+      "labelFr": "Observation : Date",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "DATE",
+      "options": {
+        "meta": "inspectionDate",
+        "group": "Lieu"
+      }
+    },
+    {
+      "labelFr": "Observation : Heure",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Lieu"
+      }
+    },
+    {
+      "labelFr": "Observation : Nom et prénom de l'observateur",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Observation : Type d'observation",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Action dangereuse",
+          "Conditions dangereuses",
+          "Bonne pratique"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Description de l'observation : Description",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Description de l'observation : Images (avant)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "IMAGE",
+      "options": {
+        "maxPhotos": 6
+      }
+    },
+    {
+      "labelFr": "Mesures prises : Avez-vous pris des mesures pour remédier au danger ?",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non"
+        ],
+        "required": true
+      }
+    },
+    {
+      "labelFr": "Mesures prises : Si oui, décrivez",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT"
+    },
+    {
+      "labelFr": "Mesures prises : Images (après)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "IMAGE",
+      "options": {
+        "maxPhotos": 6
+      }
+    },
+    {
+      "labelFr": "Causes et actions : Causes directes et indirectes",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT"
+    },
+    {
+      "labelFr": "Causes et actions : Actions supplémentaires requises",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Oui",
+          "Non"
+        ]
+      }
+    },
+    {
+      "labelFr": "Causes et actions : Lesquelles",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT"
+    },
+    {
+      "labelFr": "Clôture du SOR : Les actions sont jugées",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "SINGLE_CHOICE",
+      "options": {
+        "choices": [
+          "Actions efficaces et suffisantes",
+          "Actions insuffisantes"
+        ],
+        "nonConforming": [
+          "Actions insuffisantes"
+        ]
+      }
+    },
+    {
+      "labelFr": "Clôture du SOR : Observations",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT"
+    },
+    {
+      "labelFr": "Clôture du SOR : Nom du responsable",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "TEXT",
+      "options": {
+        "group": "Responsable"
+      }
+    },
+    {
+      "labelFr": "Clôture du SOR : Date de clôture",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "DATE",
+      "options": {
+        "group": "Responsable"
+      }
+    }
+  ]
+}

@@ -121,6 +121,13 @@ public class TaskEvent {
                 status, status, null, comment, null, null, occurredAt);
     }
 
+    // the manager rewrote the report (a new version); the status doesn't change
+    public static TaskEvent edited(String taskId, String equipmentId, String actorEmail, TaskStatus status,
+                                   String comment, Instant occurredAt) {
+        return new TaskEvent(taskId, equipmentId, EventType.EDITED, actorEmail,
+                status, status, null, comment, null, null, occurredAt);
+    }
+
     // Spring Data publishes the row as an event each time it is saved (repository.save): NotificationService
     // tells the people concerned once the transaction commits. Not a getter: Jackson and JPA ignore it
     @DomainEvents

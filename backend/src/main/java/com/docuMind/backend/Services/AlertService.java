@@ -289,7 +289,7 @@ public class AlertService {
         checkService.settle(alertCase, auth.getName());
         String equipment = body.equipmentId() == null || body.equipmentId().isBlank() ? alertCase.getPumpId() : body.equipmentId();
         TaskCreationDto task = new TaskCreationDto(body.title(), body.taskType(), request.getTechnicianEmail(),
-            equipment, body.instructions(), body.dueDate(), body.priority(), body.templateId());
+            equipment, body.instructions(), body.dueDate(), body.priority(), body.templateId(), null);
         String taskId = taskService.createNewTask(task, auth);
 
         Instant now = Instant.now();

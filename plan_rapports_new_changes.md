@@ -75,3 +75,20 @@ Files now changed on both branches in different ways (to join by hand when `test
 Only here so far, to port to `test` (same bug there): « Documents » lists every document for every role
 (`plan_documents_list.md`, 2026-11-26) — `DocumentService.java` (`allFiles`), `DocumentController.java`
 (`GET /api/v1/files`), `SearchPage.jsx`, `DocumentServiceListTest.java`.
+
+## 2026-12-03: the report improvements and the list of pumps
+
+Asked on 2026-12-03 (« the server gets all the new report changes »); plan: `plan_port_rapports_2026-12.md`.
+The edits made on `test` for `plan_ameliorations_rapports_2026-12.md` and `plan_liste_pompes.md` were replayed here
+one by one (exact replacements); the files they created were copied. Adapted for the platform, to join by hand at
+the merge:
+
+- **No drawn signatures here** (they belong to the 2026-11-21 work): `ExpertiseReportV2` gets `reception` without
+  `signatures`; `CheckListSubmission`'s new columns, `TaskEvent.edited` and `ReportVerification`'s two new fields sit
+  where this branch's code has room (the anchors on `test` were the signature lines); `SubmissionService.edit`
+  doesn't copy the author's signature and `TaskService.recordEdit` takes no signature (the EDITED event isn't signed).
+- **A manager opens any form**: here in `CheckListTemplateService.mayOpen` (on `test`: `getInspectionForm`).
+- **`AssignTask.jsx`**: the « Informations générales » and the pump list merged with this branch's `?for=task` and
+  optional equipment (`RAPPORTS`).
+- **V2 forms** are in `forms/workshop/` here (repo root on `test`).
+- **`init-server.sh`**: the improvements are step 7d (after HDX's 7c), as on `test` now.

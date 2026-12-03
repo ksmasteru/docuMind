@@ -45,7 +45,8 @@ public record ExpertiseReportV2(
     List<FieldGroup> identity,  // Informations générales: the answered fields, by group
     Summary summary,
     List<Section> sections,
-    Trace trace)
+    Trace trace,
+    Section reception)          // « Pompe réceptionnée », shown with the identification (null when the form has none)
 {
     // ------------------------------------------------------------------ what the template reads
 
@@ -74,9 +75,11 @@ public record ExpertiseReportV2(
 
     // phase: "au démontage" when every page of the section had it (it's then left out of their names)
     // intro: one line under the chapter's title ("8 pièces expertisées : 2 à remplacer, 6 réutilisables")
+    // compact: a short chapter (a text, a few photos) that follows the previous one instead of starting a page
+    // singleValue: geometric checks of one value each (« Valeur max »), no readings nor average
     public record Section(String number, String name, String anchor, String phase, List<Card> cards,
                           List<GeometryRow> geometry, int geometryColumns, String geometryUnit,
-                          List<String> blankPages, String intro) {}
+                          List<String> blankPages, String intro, boolean compact, boolean singleValue) {}
 
     // a page of the form: a part, a check, a group of measures. state / tone null when it has none
     public record Card(String anchor, String name, String state, String tone, List<Photo> photos,
@@ -90,12 +93,13 @@ public record ExpertiseReportV2(
 
     // a mark of a measurement sheet: "J5", its readings (blank cells up to the sheet's columns), the average
     // out: marked « hors tolérance » by the technician (no limit is stored yet)
-    public record MeasureLine(String mark, List<String> readings, String list, String average, boolean empty, boolean out) {}
+    // na: marked « NA », the measure doesn't apply
+    public record MeasureLine(String mark, List<String> readings, String list, String average, boolean empty, boolean out, boolean na) {}
 
     // a geometric check: its drawing as a thumbnail, its readings, the average, the technician's comment
     // status / tone: the check's conformity when the form asks for it (the assembly report), else null
     public record GeometryRow(String control, String drawing, List<String> readings, String list, String average,
-                              String comment, boolean empty, boolean out, String status, String tone) {}
+                              String comment, boolean empty, boolean out, String status, String tone, boolean na) {}
 
     public record SummaryLine(String quantity, String description, String code, String recommendation, String tone,
                               String decision, String remark) {}
@@ -106,13 +110,22 @@ public record ExpertiseReportV2(
     // Where the report sits in the workshop loop, when it answers an intervention's task; none() otherwise.
     // version / versions: "Version 2 sur 2" once a returned report was corrected and sent again
     // preview: the report isn't sent yet (« Aperçu du PDF »): said on the cover and in the header
+    // editedBy / editedAt: the manager who wrote this version from the technician's (« Modifier le rapport »)
     public record Trace(String interventionNumber, String taskTitle, int version, int versions,
                         String reviewer, String reviewedAt, String reviewStep, String quoteNumber, String generatedAt,
-                        boolean preview)
+                        boolean preview, String editedBy, String editedAt)
     {
+        public Trace(String interventionNumber, String taskTitle, int version, int versions, String reviewer, String reviewedAt,
+                     String reviewStep, String quoteNumber, String generatedAt, boolean preview)
+        {
+            this(interventionNumber, taskTitle, version, versions, reviewer, reviewedAt, reviewStep, quoteNumber, generatedAt, preview, null, null);
+        }
+
         public static Trace none(String generatedAt) { return new Trace(null, null, 1, 1, null, null, null, null, generatedAt, false); }
 
-        public Trace asPreview() { return new Trace(interventionNumber, taskTitle, version, versions, null, null, reviewStep, quoteNumber, generatedAt, true); }
+        public Trace asPreview() { return new Trace(interventionNumber, taskTitle, version, versions, null, null, reviewStep, quoteNumber, generatedAt, true, editedBy, editedAt); }
+
+        public Trace withEditor(String editor, String at) { return new Trace(interventionNumber, taskTitle, version, versions, reviewer, reviewedAt, reviewStep, quoteNumber, generatedAt, preview, editor, at); }
     }
 
     // ------------------------------------------------------------------ building it
@@ -153,23 +166,35 @@ public record ExpertiseReportV2(
 
         List<FieldGroup> identity = List.of();
         List<Section> sections = new ArrayList<>();
+        Section reception = null;
         int[] photoCount = { 0 };
-        int number = 0;
+        // chapter 01 is the summary and the identification; the pump as received is part of it (« Pompe à la
+        // réception » merged into « Identification »), so it takes no number of its own
+        int number = 1;
         for (Map.Entry<String, Map<String, List<ReportRow>>> rubrique : layout.entrySet())
         {
-            number++;
             String name = rubrique.getKey();
             if (name.equals(IDENTITY))
             {
                 identity = identityOf(rubrique.getValue());
                 continue;
             }
+            if (name.equals(RECEPTION) && reception == null)
+            {
+                reception = section("01", name, rubrique.getValue(), drawings, photoCount, List.of());
+                continue;
+            }
+            number++;
             sections.add(section(String.format("%02d", number), name, rubrique.getValue(), drawings, photoCount,
                     name.equals(INSPECTION) ? report.extraParts() : List.of()));
         }
+        // the summary reads the reception too (its photo on the cover, its anomalies on page 1)
+        List<Section> all = new ArrayList<>(sections);
+        if (reception != null) all.add(0, reception);
         return new ExpertiseReportV2(kind, kindLabel(kind), report.title(), report.submissionId(), report.submittedAt(),
                 report.inspector(), report.equipment(), report.inspectionDate(), report.status(), blankToNull(report.remarks()),
-                identity, summary(kind, report.status(), sections), sections, trace);
+                identity, summary(kind, report.status(), all), sections, trace,
+                reception != null && (!reception.cards().isEmpty() || !reception.geometry().isEmpty()) ? reception : null);
     }
 
     public static String kindOf(String title)
@@ -195,7 +220,7 @@ public record ExpertiseReportV2(
     // what the document is: the cover's kicker
     public String docName()
     {
-        return kind.equals("ASSEMBLAGE") ? "Rapport d'assemblage" : "Rapport d'expertise";
+        return kind.equals("ASSEMBLAGE") ? "Rapport d'assemblage" : "Rapport d'expertise pompe";
     }
 
     // the footer's line: « Rapport d'expertise · Montage et essais — 03DYS30 », « Rapport d'assemblage — 16C003F »
@@ -240,6 +265,15 @@ public record ExpertiseReportV2(
         return null;
     }
 
+    // the first of these fields that is filled in: a field renamed in the form keeps its old reports readable
+    public String identityValue(String label, String... others)
+    {
+        String value = identityValue(label);
+        for (int i = 0; value == null && i < others.length; i++)
+            value = identityValue(others[i]);
+        return value;
+    }
+
     // ------------------------------------------------------------------ a section
 
     private static Section section(String number, String name, Map<String, List<ReportRow>> pages,
@@ -262,6 +296,9 @@ public record ExpertiseReportV2(
                     if (unit == null && measure.data() != null) unit = measure.data().path("unit").asText(null);
                 }
             int columns = most > MAX_COLUMNS ? 0 : Math.max(most, 1);
+            // one value per check (the form asks « Valeur max »), never more than one taken: one column, no average
+            boolean single = most <= 1 && pages.values().stream().flatMap(p -> measuresOf(p).stream())
+                    .allMatch(m -> m.data() != null && m.data().path("maxReadings").asInt(50) == 1);
             long conform = 0, nonConform = 0;
             for (Map.Entry<String, List<ReportRow>> page : pages.entrySet())
             {
@@ -284,22 +321,24 @@ public record ExpertiseReportV2(
                     List<String> readings = readingsOf(measure);
                     rows.add(new GeometryRow(measures.size() > 1 ? control + " (" + place(measure.labelFr())[2] + ")" : control,
                             drawingOf(measure, drawings), pad(readings, columns), String.join("  ·  ", readings), averageOf(measure),
-                            i == 0 ? comment : null, readings.isEmpty(), outOf(measure), status, conformityTone));
+                            i == 0 ? comment : null, readings.isEmpty() && !naOf(measure), outOf(measure), status, conformityTone, naOf(measure)));
                 }
             }
             // nothing measured nor judged: the section is only named, like a blank one
             if (rows.stream().allMatch(r -> r.empty() && r.status() == null))
-                return new Section(number, name, anchor, phase, List.of(), List.of(), 0, unit, List.of(name), null);
+                return new Section(number, name, anchor, phase, List.of(), List.of(), 0, unit, List.of(name), null, false, single);
             // checks measured, not rows: the jeu hydraulique's J and X are one check
-            long measured = rows.stream().filter(r -> !r.empty()).map(r -> r.control().replaceAll(" \\([^)]*\\)$", "")).distinct().count();
+            long measured = rows.stream().filter(r -> !r.empty() && !r.na()).map(r -> r.control().replaceAll(" \\([^)]*\\)$", "")).distinct().count();
+            long na = rows.stream().filter(GeometryRow::na).count();
             long out = rows.stream().filter(GeometryRow::out).count();
             String judged = conform + nonConform == 0 ? ""
                     : " : " + plural(conform, "conforme", "conformes") + (nonConform > 0 ? ", " + plural(nonConform, "non conforme", "non conformes") : "");
             return new Section(number, name, anchor, phase, List.of(), rows, columns, unit, List.of(),
                     measured + " contrôle" + (measured > 1 ? "s relevés" : " relevé") + (phase != null ? " " + phase : "")
                     + judged
+                    + (na > 0 ? ", " + na + " non applicable" + (na > 1 ? "s" : "") : "")
                     + (out > 0 ? ", dont " + out + " hors tolérance" : "")
-                    + (unit != null ? " — moyenne des prises, en " + unit : "") + ".");
+                    + (unit != null ? (single ? " — valeur max, en " : " — moyenne des prises, en ") + unit : "") + ".", false, single);
         }
 
         List<Card> cards = new ArrayList<>();
@@ -319,7 +358,8 @@ public record ExpertiseReportV2(
         }
         for (SubmissionReport.ExtraPart part : extraParts)
             cards.add(extraCard(anchor + "-x" + (++index), part, photoCount));
-        return new Section(number, name, anchor, phase, cards, List.of(), 0, null, blankPages, introOf(name, phase, cards));
+        return new Section(number, name, anchor, phase, cards, List.of(), 0, null, blankPages, introOf(name, phase, cards),
+                isShort(cards), false);
     }
 
     // the line under a chapter's title: what the section holds, counted
@@ -391,7 +431,7 @@ public record ExpertiseReportV2(
         addFact(facts, "Client", identityValue("Client"));
         addFact(facts, "Équipement", equipment);
         addFact(facts, "Fabricant", identityValue("Fabricant"));
-        addFact(facts, "N° de commande", identityValue("N° de commande"));
+        addFact(facts, "N° de commande / OT", identityValue("N° de commande / OT", "N° de commande"));
         addFact(facts, kind.equals("MONTAGE") ? "Date du montage" : "Date d'expertise", inspectionDate);
         addFact(facts, "Vérifié par", checked);
         addFact(facts, "Site / entité", identityValue("Entité"));
@@ -399,6 +439,7 @@ public record ExpertiseReportV2(
         addFact(facts, "Fluide pompé", identityValue("Fluide pompé"));
         addFact(facts, "N° d'opération", identityValue("N° d'opération"));
         addFact(facts, "Rédigé par", inspector);
+        addFact(facts, "Modifié par", trace.editedBy());
         addFact(facts, "Version", version);
         return facts;
     }
@@ -607,7 +648,7 @@ public record ExpertiseReportV2(
         if (!fields.isEmpty()) blocks.add(fieldsBlock(fields));
         if (!checks.isEmpty()) blocks.add(checklistBlock(checks));
         if (state == null && findingsState != null) { state = findingsState; tone = findingsTone; }
-        return new Card(anchor, name, state, tone, photos, blocks, false);
+        return new Card(anchor, name, state, tone, photos, shaftFirst(blocks), false);
     }
 
     // a part the technician added: the same card as the others
@@ -664,7 +705,7 @@ public record ExpertiseReportV2(
         {
             List<String> readings = readingsOf(row);
             lines.add(new MeasureLine(place(row.labelFr())[2], pad(readings, columns), String.join("  ·  ", readings),
-                    averageOf(row), readings.isEmpty(), outOf(row)));
+                    averageOf(row), readings.isEmpty() && !naOf(row), outOf(row), naOf(row)));
         }
         return new Block("measures", groupOf(run.get(0)), null, null, null, null, null, null, lines, columns, unit, pictures, null, null);
     }
@@ -737,9 +778,9 @@ public record ExpertiseReportV2(
                                 outs.add(new OutMeasure(b.label() != null ? b.label() : card.name() != null ? card.name() : section.name(),
                                         m.mark(), m.average(), b.unit(), card.anchor()));
         }
-        long measured = sections.stream().mapToLong(s -> s.geometry().stream().filter(g -> !g.empty()).count()
+        long measured = sections.stream().mapToLong(s -> s.geometry().stream().filter(g -> !g.empty() && !g.na()).count()
                 + s.cards().stream().flatMap(c -> c.blocks().stream()).filter(b -> b.kind().equals("measures"))
-                    .flatMap(b -> b.measures().stream()).filter(m -> !m.empty()).count()).sum();
+                    .flatMap(b -> b.measures().stream()).filter(m -> !m.empty() && !m.na()).count()).sum();
 
         String verdict, detail, tone;
         List<Tile> tiles = new ArrayList<>();
@@ -902,6 +943,46 @@ public record ExpertiseReportV2(
     private static boolean same(String a, String b)
     {
         return a == null ? b == null : a.equals(b);
+    }
+
+    // marked « NA »: the measure doesn't apply
+    static boolean naOf(ReportRow row)
+    {
+        return row.data() != null && row.data().path("na").asBoolean(false);
+    }
+
+    // The shaft's measurement sheets first (its drawing and J5–J8, C1–C5), then the others (the pump's section,
+    // J and X); every other block keeps its place
+    private static List<Block> shaftFirst(List<Block> blocks)
+    {
+        List<Integer> places = new ArrayList<>();
+        List<Block> sheets = new ArrayList<>();
+        for (int i = 0; i < blocks.size(); i++)
+            if (blocks.get(i).kind().equals("measures")) { places.add(i); sheets.add(blocks.get(i)); }
+        if (sheets.size() < 2)
+            return blocks;
+        List<Block> ordered = new ArrayList<>(sheets.stream().filter(ExpertiseReportV2::isShaft).toList());
+        sheets.stream().filter(b -> !isShaft(b)).forEach(ordered::add);
+        List<Block> out = new ArrayList<>(blocks);
+        for (int i = 0; i < places.size(); i++)
+            out.set(places.get(i), ordered.get(i));
+        return out;
+    }
+
+    private static boolean isShaft(Block sheet)
+    {
+        return sheet.label() != null && sheet.label().toLowerCase(Locale.ROOT).contains("arbre");
+    }
+
+    // A chapter short enough to follow the previous one: one card at most, a few photos, no table nor sheet
+    // (« Commentaires supplémentaires », « Pièces changées / réparées », « Pompe assemblée »)
+    private static boolean isShort(List<Card> cards)
+    {
+        if (cards.size() > 1) return false;
+        if (cards.isEmpty()) return true;
+        Card card = cards.get(0);
+        return card.photos().size() <= 4 && card.blocks().stream()
+                .noneMatch(b -> List.of("measures", "summary", "checklist").contains(b.kind()));
     }
 
     // marked « hors tolérance » by the technician

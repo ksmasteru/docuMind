@@ -92,7 +92,15 @@ public class TaskController {
         return ResponseEntity.status(HttpStatus.CREATED).body(
             (Map.of("id", taskId)));
     }
-    
+
+    // GET /api/v1/task/{id}/prefill — the « Informations générales » the manager filled in for this task's
+    // report, by question id ({} when none): the technician's form opens with them, read-only
+    @GetMapping("/{id}/prefill")
+    public ResponseEntity<Map<String, String>> prefill(@PathVariable String id, Authentication authentication)
+    {
+        return ResponseEntity.ok(taskService.prefillOf(id, authentication.getName()));
+    }
+
     @PostMapping("/{id}/decline")
     public ResponseEntity<?> declineTask(@PathVariable String id, Authentication authentication, @Valid @RequestBody TaskDeclineDto declineDto)
     {

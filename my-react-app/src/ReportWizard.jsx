@@ -18,6 +18,8 @@
 //            ← GET /api/v1/drafts/{id}   → POST /api/v1/drafts/tickets (first save)   → PUT / DELETE /api/v1/drafts/{id}
 //   preview  → POST   /api/v1/submissions/preview        « Aperçu du PDF »: the PDF as it stands, nothing saved
 //   lists    ← GET    /api/v1/submissions/known-values   the values already written in the Client / dossier fields
+//   pumps    ← GET    /api/v1/pump-catalog               the manufacturers and types offered for « Fabricant » / « Type »
+//                                                        (pumpCatalog.js; only the manager's entries add to it)
 //
 // The draft keeps the answers, the added parts, the remarks and the page shown; photos by their id (their
 // previews are fetched again on resume). A photo still uploading when the draft is saved isn't kept.
@@ -27,7 +29,7 @@
 // prompt, so part names and the listed findings come out spelled right. One recorder for the report;
 // while it records or transcribes, the pages stay put so the text lands where it was dictated.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, Loader2, Plus, RotateCcw, Save, Send, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Plus, RotateCcw, Save, Send, Trash2 } from "lucide-react";
 import { apiClient } from "./apiClient";
 import { useAuth } from "./AuthContext";
 import { useVoiceInput } from "./useVoiceInput";
@@ -39,9 +41,10 @@ import {
     EXTRA_PART_FINDINGS, EXTRA_PART_RECOMMENDATIONS, INSPECTION_RUBRIQUE, buildPages, dictatedShort, dictationContext, formatOf, groupsOf,
     isAnswered, isPartFilled, metaQuestion, newExtraPart, newSummaryRow, optionsOf, photoProblems, requestBody, splitLabel, suggestionsOf,
     summaryRowsFrom, todayLocal, draftPayload, restoreDraft, listOptions, SEARCHABLE_GROUP, startValue, tableResult,
-    isAssemblyTitle, vocabularyFor,
+    isAssemblyTitle, vocabularyFor, partKeyOf, partNameOf, measureProblems, requiredMissing, stateFromStored,
 } from "./reportV2";
 import { ChoiceField, FindingsField, MeasureField, PartsSummaryField, PhotoGallery, SearchField, TableField, TextField, WithMic, fieldInput } from "./ReportV2Fields";
+import { MANUFACTURER_LABEL, TYPE_LABEL, loadPumpCatalog, manufacturerOfType, manufacturerOptions, typeOptions } from "./pumpCatalog";
 import { RAPPORTS } from "./edition";
 
 // "2026-11-08T13:32:05Z" → "08/11 14:32", the device's time
@@ -96,11 +99,20 @@ const ticketLabel = (template, answers) => {
 };
 
 // ticketId: the ticket to resume (« Fiches en cours »); null starts a new one. onTicket(id): the ticket was created
-export default function ReportWizard({ template, taskId = null, initialEquipment = "", onSubmitted, ticketId = null, onTicket }) {
+// edit: { submissionId, stored, author }: the manager rewrites a sent report (« Modifier le rapport », EditReport.jsx):
+//   the form opens with its values (GET /api/v1/submissions/{id}/edit), nothing is kept as a draft, and sending makes
+//   a new version (POST /api/v1/submissions/{id}/edit); the technician's version stays as it was
+// A task's « Informations générales » filled in by the manager when he sent it (GET /api/v1/task/{id}/prefill)
+// are shown filled in and read-only for the technician; the server imposes them too
+export default function ReportWizard({ template, taskId = null, initialEquipment = "", onSubmitted, ticketId = null, onTicket, edit = null }) {
     const { user } = useAuth();
     const [answers, setAnswers] = useState(() => initialAnswers(template, initialEquipment));
     const [extraParts, setExtraParts] = useState([]);
     const [remarks, setRemarks] = useState("");
+    // the parts renamed: "Inspection des pièces > Corps de pompe" → "Corps de volute" (meeting of 02/12/2026)
+    const [partNames, setPartNames] = useState({});
+    // the « Informations générales » the manager filled in: question id → value, read-only for the technician
+    const [prefilled, setPrefilled] = useState({});
     const [index, setIndex] = useState(0);              // the page shown; pages.length = the send page
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState(null);         // SubmissionResponse once sent
@@ -118,6 +130,8 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
     const [previewUrl, setPreviewUrl] = useState(null);
     // the values already written in the Client / dossier fields, by label
     const [known, setKnown] = useState({});
+    // the list of manufacturers and pump types, for « Fabricant » and « Type » (null: not loaded, or no such field)
+    const [catalog, setCatalog] = useState(null);
     // the state the background save sends (kept current by an effect: refs aren't read while drawing)
     const latest = useRef(null);
     // a ticket: its id once the first save created it, and that first save while it runs (a second save
@@ -180,6 +194,33 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
     useEffect(() => {
         let cancelled = false;
         const load = async () => {
+            // the manager's version of a sent report: its values, no draft
+            if (edit) {
+                const state = stateFromStored(template, edit.stored, initialAnswers(template, initialEquipment), key);
+                setAnswers(state.answers);
+                setExtraParts(state.extraParts);
+                setRemarks(state.remarks);
+                setPartNames(state.partNames);
+                loadPreviews(state);
+                setDraft((d) => ({ ...d, loading: false }));
+                return;
+            }
+            // what the manager filled in when he sent the task: imposed over the draft
+            let pre = {};
+            if (taskId) {
+                try {
+                    const { data } = await apiClient.get(`/api/v1/task/${taskId}/prefill`);
+                    pre = data && typeof data === "object" ? data : {};
+                }
+                catch (err) {
+                    console.log("prefill not loaded", err);
+                }
+            }
+            const withPrefill = (list) => {
+                const out = { ...list };
+                Object.entries(pre).forEach(([id, value]) => { if (out[id]) out[id] = { ...out[id], value }; });
+                return out;
+            };
             let restored = null, at = null;
             try {
                 // a new ticket starts empty; a ticket is resumed by its id; any other form by form and task
@@ -201,12 +242,15 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
                     ...restored.extraParts.flatMap((p) => [p, ...p.photos]),
                 ].map((x) => Number(String(x.key ?? "").replace(/^k/, ""))).filter(Number.isFinite);
                 nextKey.current = Math.max(nextKey.current, ...keys.map((n) => n + 1));
-                setAnswers(restored.answers);
+                setAnswers(withPrefill(restored.answers));
                 setExtraParts(restored.extraParts);
                 setRemarks(restored.remarks);
+                setPartNames(restored.partNames ?? {});
                 setIndex(restored.index);
                 loadPreviews(restored);
             }
+            else if (Object.keys(pre).length) setAnswers((prev) => withPrefill(prev));
+            setPrefilled(pre);
             setDraft((d) => ({ ...d, loading: false, restoredAt: restored ? at : null, savedAt: restored ? at : null }));
         };
         load();
@@ -230,6 +274,15 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
             }
         };
         load();
+        return () => { cancelled = true; };
+    }, [template]);
+
+    // the list of pumps, once, when the form has « Fabricant » or « Type »
+    useEffect(() => {
+        if (!template.questions.some((q) => q.labelFr === MANUFACTURER_LABEL || q.labelFr === TYPE_LABEL)) return;
+        let cancelled = false;
+        loadPumpCatalog().then((list) => { if (!cancelled) setCatalog(list); })
+            .catch((err) => console.log("the pump list couldn't be loaded", err));
         return () => { cancelled = true; };
     }, [template]);
 
@@ -267,6 +320,24 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
 
     const setAnswer = (id, field = "value") => (update) =>
         setAnswers((prev) => ({ ...prev, [id]: { ...prev[id], [field]: update(prev[id][field]) } }));
+
+    // « Fabricant » and « Type » searched in the list of pumps: the types follow the manufacturer, a type the list
+    // gives one manufacturer fills it in when it's blank (and not the manager's)
+    const manufacturerQ = template.questions.find((q) => q.labelFr === MANUFACTURER_LABEL);
+    const pumpFor = (q) => {
+        if (!catalog) return null;
+        if (q.labelFr === MANUFACTURER_LABEL) return { options: manufacturerOptions(catalog) };
+        if (q.labelFr !== TYPE_LABEL) return null;
+        const maker = manufacturerQ ? answers[manufacturerQ.id]?.value ?? "" : "";
+        return {
+            options: typeOptions(catalog, maker),
+            onPick: (type) => {
+                const found = manufacturerOfType(catalog, type);
+                if (found && manufacturerQ && !maker.trim() && (edit || prefilled[manufacturerQ.id] === undefined))
+                    setAnswer(manufacturerQ.id)(() => found);
+            },
+        };
+    };
     const setPart = (partKey, field) => (update) =>
         setExtraParts((prev) => prev.map((p) => (p.key === partKey ? { ...p, [field]: update(p[field]) } : p)));
 
@@ -338,7 +409,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
 
     // the draft as the form stands: page = the page to come back to
     const saveDraft = async (state) => {
-        if (draft.loading || result) return;
+        if (draft.loading || result || edit) return;
         setDraft((d) => ({ ...d, saving: true, error: null }));
         try {
             const data = await storeDraft(state);
@@ -352,8 +423,8 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
 
     // the state the background save will send, once the report has started
     useEffect(() => {
-        latest.current = draft.loading || result ? null : { answers, extraParts, remarks, index };
-    }, [answers, extraParts, remarks, index, draft.loading, result]);
+        latest.current = draft.loading || result || edit ? null : { answers, extraParts, remarks, index, partNames };
+    }, [answers, extraParts, remarks, index, partNames, draft.loading, result, edit]);
 
     // the app sent to the background (a call, the camera, the phone locked): saved, whatever the page
     useEffect(() => {
@@ -386,7 +457,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
     // every page change saves the draft (form-draft-persistence.md: « on Suivant »), with the page to come back to
     const go = (to) => {
         if (voiceBusy) return;
-        saveDraft({ answers, extraParts, remarks, index: to });
+        saveDraft({ answers, extraParts, remarks, index: to, partNames });
         setIndex(to);
         top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     };
@@ -404,9 +475,13 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
         catch (err) {
             console.log("draft not deleted", err);
         }
-        setAnswers(initialAnswers(template, initialEquipment));
+        // the manager's « Informations générales » stay: they are the task's, not the draft's
+        const fresh = initialAnswers(template, initialEquipment);
+        Object.entries(prefilled).forEach(([id, value]) => { if (fresh[id]) fresh[id] = { ...fresh[id], value }; });
+        setAnswers(fresh);
         setExtraParts([]);
         setRemarks("");
+        setPartNames({});
         setIndex(0);
         setErrors([]);
         setDraft((d) => ({ ...d, restoredAt: null, savedAt: null, error: null }));
@@ -417,7 +492,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
         const tab = window.open("", "_blank");
         setPreviewing(true);
         try {
-            const response = await apiClient.post("/api/v1/submissions/preview", requestBody({ template, answers, extraParts, remarks, taskId }), { responseType: "blob" });
+            const response = await apiClient.post("/api/v1/submissions/preview", requestBody({ template, answers, extraParts, remarks, taskId, partNames }), { responseType: "blob" });
             const url = URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
             previews.current.push(url);
             if (tab) tab.location.href = url;
@@ -460,6 +535,12 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
         if (uploading) found.push(`${uploading} photo(s) en cours d'envoi : attendez la fin.`);
         if (failed) found.push(`${failed} photo(s) n'ont pas pu être envoyées : supprimez-les ou remplacez-les.`);
         extraParts.forEach((p, i) => { if (!p.name.trim()) found.push(`La pièce ajoutée n° ${i + 1} n'a pas de nom.`); });
+        // the mandatory fields (« Matricule / N° de série », « Fabricant »), and a measure that isn't a number:
+        // it would be left out of the report (question N: the message links to its page)
+        requiredMissing(template.questions, answers).forEach((q) =>
+            found.push(`« ${splitLabel(q.labelFr).field} » est obligatoire (question ${q.position}).`));
+        measureProblems(template.questions, answers).forEach(({ q, reading }) =>
+            found.push(`« ${splitLabel(q.labelFr).field} » : « ${reading} » n'est pas un nombre, corrigez-le (question ${q.position}).`));
         // a status that says the work isn't right needs its remark (the server refuses it otherwise)
         template.questions.filter((q) => q.critical && q.answerType === "SINGLE_CHOICE").forEach((q) => {
             const a = answers[q.id];
@@ -471,12 +552,15 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
 
         setSending(true);
         try {
+            // the manager's version: a new version of the report he edits
             // a ticket names itself: the server deletes it with the report's save
-            const { data } = await apiClient.post("/api/v1/submissions",
-                { ...requestBody({ template, answers, extraParts, remarks, taskId }), ...(ticket && ticketRef.current ? { draftId: ticketRef.current } : {}),
+            const { data } = edit
+                ? await apiClient.post(`/api/v1/submissions/${edit.submissionId}/edit`, requestBody({ template, answers, extraParts, remarks, taskId, partNames }))
+                : await apiClient.post("/api/v1/submissions",
+                { ...requestBody({ template, answers, extraParts, remarks, taskId, partNames }), ...(ticket && ticketRef.current ? { draftId: ticketRef.current } : {}),
                   // a task's report may come back to be corrected: its state goes with it, and the server keeps
                   // it as the task's draft, so the form reopens as it was sent, photos included
-                  ...(taskId ? { draftPayload: draftPayload({ answers, extraParts, remarks, index }) } : {}) });
+                  ...(taskId ? { draftPayload: draftPayload({ answers, extraParts, remarks, index, partNames }) } : {}) });
             setResult(data);
             // the server deleted the draft with the report's save (a task's: kept in case it is sent back)
             setDraft((d) => ({ ...d, savedAt: null, restoredAt: null, error: null }));
@@ -518,8 +602,21 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
     <div ref={top} onKeyDown={closeKeyboardOnLastField} className="mx-auto w-full max-w-4xl scroll-mt-4 space-y-4">
         <header>
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{template.title}</h2>
-            {template.instructions && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{template.instructions}</p>}
+            {template.instructions && !edit && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{template.instructions}</p>}
         </header>
+
+        {/* the manager rewrites the report: a new version, the technician's kept */}
+        {edit && !locked && (
+            <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                Vous modifiez le rapport{edit.author ? ` de ${edit.author}` : ""}. L'envoi crée une nouvelle version, d'où se fait le PDF ;
+                la version du technicien est conservée.
+            </p>
+        )}
+        {!edit && Object.keys(prefilled).length > 0 && !locked && (
+            <p className="rounded-xl border border-[#1A75BC]/30 bg-[#1A75BC]/5 px-3 py-2 text-sm text-slate-700 dark:text-slate-200">
+                Les informations générales ont été remplies par le manager : elles sont en lecture seule.
+            </p>
+        )}
 
         {/* a report resumed from its draft */}
         {draft.restoredAt && !locked && (
@@ -563,7 +660,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
             {/* A. the header: where this page sits */}
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0F2A49] px-4 py-3 text-white">
                 <h3 className="text-sm font-semibold uppercase tracking-wide">
-                    {page.rubrique}{page.page ? ` / ${page.page}` : ""}
+                    {page.rubrique}{page.page ? ` / ${page.extra ? page.page : partNameOf(page, partNames)}` : ""}
                 </h3>
                 <span className="text-xs text-white/80">
                     Étape {page.rubriqueIndex + 1}{subPages.length > 1 ? ` > ${page.rubrique === INSPECTION_RUBRIQUE ? "pièce" : "page"} ${subIndex + 1}/${subPages.length}` : ""}
@@ -581,7 +678,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
                                 className={`shrink-0 rounded-lg px-2.5 py-1 text-xs transition ${on
                                     ? "bg-[#1A75BC]/10 font-semibold text-[#1A75BC] dark:bg-[#5BC6E8]/15 dark:text-[#5BC6E8]"
                                     : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"}`}>
-                                {p.page ?? p.rubrique}{s.done > 0 && s.done === s.total ? " ✓" : ""}
+                                {p.page ? (p.extra ? p.page : partNameOf(p, partNames)) : p.rubrique}{s.done > 0 && s.done === s.total ? " ✓" : ""}
                             </button>
                         );
                     })}
@@ -595,6 +692,16 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
             )}
 
             <fieldset disabled={locked} className="space-y-5 p-4">
+                {partKeyOf(page) && (
+                    <PartName name={partNameOf(page, partNames)} original={page.page} disabled={locked || voiceBusy}
+                        onRename={(name) => setPartNames((prev) => {
+                            const next = { ...prev };
+                            const k = partKeyOf(page);
+                            if (!name || name === page.page) delete next[k];
+                            else next[k] = name;
+                            return next;
+                        })} />
+                )}
                 {page.extra ? (
                     <ExtraPartPage part={extraParts.find((p) => p.key === page.extra)} setPart={setPart} uploadInto={uploadInto}
                         voiceFor={voiceFor} onRemove={removePart} locked={locked} voiceBusy={voiceBusy} />
@@ -604,10 +711,12 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
                         <div className={questions.every((q) => q.answerType === "TEXT" || q.answerType === "DATE") && group ? "grid gap-3 sm:grid-cols-2" : "space-y-5"}>
                             {questions.map((q) => (
                                 <Question key={q.id} q={q} answer={answers[q.id]} setAnswer={setAnswer} uploadInto={uploadInto}
-                                    voiceFor={voiceFor} vocabulary={vocabulary} pageQuestions={page.questions} locked={locked} known={known[q.labelFr]}
+                                    voiceFor={voiceFor} vocabulary={vocabulary} pageQuestions={page.questions} known={known[q.labelFr]}
+                                    locked={locked || (!edit && prefilled[q.id] !== undefined)} byManager={!edit && prefilled[q.id] !== undefined}
+                                    pump={pumpFor(q)}
                                     onGenerate={() => setAnswer(q.id)((v) => {
                                         const listed = new Set(v.rows.map((r) => r.description.trim().toLowerCase()));
-                                        const rows = summaryRowsFrom(pages, answers, extraParts)
+                                        const rows = summaryRowsFrom(pages, answers, extraParts, partNames)
                                             .filter((r) => !listed.has(r.description.toLowerCase())).map((r) => newSummaryRow(r));
                                         return { rows: [...v.rows, ...rows] };
                                     })} />
@@ -615,6 +724,13 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
                         </div>
                     </div>
                 ))}
+                {/* another part of the pump, not in the form (meeting of 02/12/2026: easier to find) */}
+                {page.rubrique === INSPECTION_RUBRIQUE && !page.extra && !locked && (
+                    <button type="button" onClick={addPart} disabled={voiceBusy}
+                        className="flex items-center gap-1.5 rounded-lg border border-dashed border-[#1A75BC]/60 px-3 py-2 text-sm font-medium text-[#1A75BC] transition hover:bg-[#1A75BC]/10 dark:border-[#5BC6E8]/60 dark:text-[#5BC6E8]">
+                        <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter une pièce
+                    </button>
+                )}
             </fieldset>
 
             {/* F. the footer: back, what's filled in, next */}
@@ -628,7 +744,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
                     <span className={`block text-[11px] ${draft.error ? "text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}`}>{draftLine}</span>
                 </span>
                 <div className="flex items-center gap-1.5">
-                    <button type="button" onClick={() => saveDraft({ answers, extraParts, remarks, index })} disabled={voiceBusy || draft.saving}
+                    <button type="button" onClick={() => saveDraft({ answers, extraParts, remarks, index, partNames })} disabled={voiceBusy || draft.saving}
                         aria-label="Enregistrer le brouillon" title="Enregistrer le brouillon"
                         className="flex items-center gap-1 rounded-lg border border-[#1A75BC] px-2.5 py-1.5 text-sm font-medium text-[#1A75BC] transition hover:bg-[#1A75BC]/10 disabled:opacity-50 dark:border-[#5BC6E8] dark:text-[#5BC6E8]">
                         {draft.saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
@@ -672,7 +788,9 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
             <TextField value={remarks} onChange={setRemarks} disabled={locked} placeholder="Écrivez ou dictez…"
                 voice={voiceFor("remarks", dictationContext({ labelFr: "Remarques générales : Remarques" }, { vocabulary }), (text) => setRemarks((r) => appendText(r, text)))} />
             {/* after a reload the login only keeps the role (AuthContext), not the email */}
-            <p className="text-sm text-slate-600 dark:text-slate-300">Rédigé par {user?.email ?? "vous (compte connecté)"}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+                {edit ? `Version modifiée par ${user?.email ?? "vous"} · rédigé par ${edit.author ?? "le technicien"}` : `Rédigé par ${user?.email ?? "vous (compte connecté)"}`}
+            </p>
 
             {errors.length > 0 && (
                 <ul className="space-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
@@ -698,12 +816,12 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
                             {previewing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                             {previewing ? "Préparation de l'aperçu…" : "Aperçu du PDF"}
                         </button>
-                        <button type="button" onClick={() => saveDraft({ answers, extraParts, remarks, index })} disabled={draft.saving || voiceBusy}
+                        {!edit && <button type="button" onClick={() => saveDraft({ answers, extraParts, remarks, index, partNames })} disabled={draft.saving || voiceBusy}
                             className="flex items-center gap-2 rounded-lg border border-[#1A75BC] px-3 py-2 text-sm font-medium text-[#1A75BC] transition hover:bg-[#1A75BC]/10 disabled:opacity-50 dark:border-[#5BC6E8] dark:text-[#5BC6E8]">
                             {draft.saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
                             Enregistrer le brouillon
-                        </button>
-                        <span className="self-center text-xs text-slate-600 dark:text-slate-300">{draftLine}</span>
+                        </button>}
+                        {!edit && <span className="self-center text-xs text-slate-600 dark:text-slate-300">{draftLine}</span>}
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-300">L'aperçu montre le PDF tel qu'il sera, sans rien envoyer.</p>
                     {previewUrl && (
@@ -718,7 +836,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
                         </button>
                         <button type="button" onClick={send} disabled={sending || voice.status !== "idle"}
                             className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:opacity-50">
-                            <Send className="h-4 w-4" aria-hidden="true" /> {sending ? "Envoi…" : "Envoyer le rapport"}
+                            <Send className="h-4 w-4" aria-hidden="true" /> {sending ? "Envoi…" : edit ? "Enregistrer la nouvelle version" : "Envoyer le rapport"}
                         </button>
                     </div>
                 </div>
@@ -732,7 +850,7 @@ export default function ReportWizard({ template, taskId = null, initialEquipment
 }
 
 // one question, drawn for its answer type
-function Question({ q, answer, setAnswer, uploadInto, voiceFor, vocabulary, pageQuestions, locked, onGenerate, known }) {
+function Question({ q, answer, setAnswer, uploadInto, voiceFor, vocabulary, pageQuestions, locked, onGenerate, known, byManager = false, pump = null }) {
     const options = optionsOf(q);
     const { field } = splitLabel(q.labelFr);
     const value = answer.value;
@@ -795,6 +913,19 @@ function Question({ q, answer, setAnswer, uploadInto, voiceFor, vocabulary, page
             const deliver = long
                 ? (text) => onChange((current) => appendText(current, text))
                 : (text) => onChange(() => dictatedShort(text, suggestions, format));
+            // « Fabricant », « Type »: searched in the list of pumps (pumpCatalog.js)
+            if (!long && pump) {
+                const listed = pump.options.map((o) => o.value);
+                control = <SearchField value={value} disabled={locked} label={field} options={pump.options} maxShown={12}
+                    onChange={(update) => { onChange(update); pump.onPick?.(update(value)); }}
+                    voice={voiceFor(q.id, dictationContext(q, { pageQuestions, vocabulary }), (text) => {
+                        const said = dictatedShort(text, listed, format);
+                        onChange(() => said);
+                        pump.onPick?.(said);
+                    })}
+                    placeholder={field === "Type" ? "Cherchez un type de pompe…" : "Cherchez un fabricant…"} />;
+                break;
+            }
             // the client / file fields: a searchable list of the suggestions and the values of earlier reports
             if (!long && options.group === SEARCHABLE_GROUP) {
                 control = <SearchField value={value} onChange={onChange} options={listOptions(suggestions, known)} disabled={locked} label={field}
@@ -813,9 +944,45 @@ function Question({ q, answer, setAnswer, uploadInto, voiceFor, vocabulary, page
             <p className="mb-1.5 text-sm font-medium text-slate-800 dark:text-slate-100">
                 {field}
                 {q.answerType === "MULTI_CHOICE" && <span className="ml-1 font-normal text-slate-500 dark:text-slate-400">(plusieurs choix)</span>}
-                {options.meta && <span className="text-red-600 dark:text-red-400"> *</span>}
+                {(options.meta || options.required) && <span className="text-red-600 dark:text-red-400"> *</span>}
+                {byManager && <span className="ml-2 rounded-full bg-[#1A75BC]/10 px-2 py-0.5 text-[11px] font-medium text-[#1A75BC] dark:bg-[#5BC6E8]/15 dark:text-[#5BC6E8]">rempli par le manager</span>}
             </p>
             {control}
+        </div>
+    );
+}
+
+// A part of the pump as the form names it, renamed when it isn't quite that part (meeting of 02/12/2026): the
+// report shows the new name. original: the form's name, back when the field is emptied
+function PartName({ name, original, disabled, onRename }) {
+    const [editing, setEditing] = useState(false);
+    const [text, setText] = useState(name);
+    const done = () => { onRename(text.trim()); setEditing(false); };
+    if (!editing)
+        return (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-slate-500 dark:text-slate-400">Pièce :</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">{name}</span>
+                {name !== original && <span className="text-xs text-slate-500 dark:text-slate-400">(dans le formulaire : {original})</span>}
+                <button type="button" onClick={() => { setText(name); setEditing(true); }} disabled={disabled}
+                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1A75BC] transition hover:bg-[#1A75BC]/10 disabled:opacity-50 dark:text-[#5BC6E8]">
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Renommer
+                </button>
+            </div>
+        );
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={80} autoFocus disabled={disabled}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); done(); } if (e.key === "Escape") setEditing(false); }}
+                aria-label="Nom de la pièce" placeholder={original} className={`${fieldInput} max-w-xs py-1.5`} />
+            <button type="button" onClick={done} disabled={disabled}
+                className="flex items-center gap-1 rounded-lg bg-[#1A75BC] px-2.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#0F2A49] disabled:opacity-50">
+                <Check className="h-4 w-4" aria-hidden="true" /> OK
+            </button>
+            <button type="button" onClick={() => setEditing(false)} className="rounded-lg px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">
+                Annuler
+            </button>
+            <span className="w-full text-xs text-slate-500 dark:text-slate-400">Vide : le nom du formulaire, « {original} ».</span>
         </div>
     );
 }

@@ -70,27 +70,35 @@ class ExpertiseReportPdfTest {
 
         try (PDDocument document = PDDocument.load(pdf)) {
             String cover = text(document, 1, 1);
-            assertTrue(cover.contains("RAPPORT D'EXPERTISE"), "kicker, upper case");
-            assertTrue(cover.contains("Expertise complète"), "the kind as title");
-            assertTrue(cover.contains("Référence : 43c75b1a"), "reference box");
+            // meeting of 02/12/2026: the title is « Rapport d'expertise pompe », the kind above it, the reference on top
+            assertTrue(cover.contains("EXPERTISE COMPLÈTE"), "the kind, upper case, as kicker");
+            assertTrue(cover.contains("Rapport d'expertise pompe"), "the title");
+            assertTrue(cover.indexOf("Référence : 43c75b1a") < cover.indexOf("Rapport d'expertise pompe"), "reference at the top: " + cover);
             assertTrue(cover.contains("Client OCP S.A Équipement 23AP08 Fabricant FLOWSERVE"), "facts in the design's order");
+            assertTrue(cover.contains("N° de commande / OT"), "the order number's new name");
             assertFalse(cover.contains("Page -"), "no footer on the cover");
 
             String about = text(document, 2, 2);
             assertTrue(about.contains("Le présent rapport d’expertise a pour objet"), "page 2 presents the report");
             assertTrue(about.contains("Réf. 43c75b1a"), "header");
-            assertTrue(about.contains("Rapport d'expertise · Expertise complète — 23AP08"), "footer");
+            assertTrue(about.contains("Rapport d'expertise pompe · Expertise complète — 23AP08"), "footer");
             assertTrue(about.contains("Page - 2"), "page number");
 
             assertTrue(text(document, 3, 3).contains("Sommaire"), "contents on page 3");
 
             String all = text(document, 1, document.getNumberOfPages());
             assertTrue(all.contains("01 - Synthèse et identification"), "chapter heading");
-            assertTrue(all.contains("CONSTATS À LA RÉCEPTION :"), "block title");
             assertTrue(all.contains("ÉTAT DES PIÈCES :"), "parts table");
             assertTrue(all.contains("CLIENT / DOSSIER"), "identification group");
-            assertTrue(all.contains("02 - Pompe réceptionnée"), "a rubrique's chapter");
+            // the pump as received is part of the identification, not a chapter of its own
+            assertTrue(all.contains("POMPE À LA RÉCEPTION :"), "reception with the identification");
+            assertFalse(all.contains("Pompe réceptionnée"), "no reception chapter");
+            assertTrue(all.contains("02 - Inspection des pièces"), "chapters numbered from 02");
             assertTrue(all.contains("Photo 1 — État de la pompe à la réception"), "photo caption");
+            // the shaft's sheet before the pump's section
+            assertTrue(all.indexOf("Jeux palier / arbre (J5 à J8)") < all.indexOf("Jeux de la pompe (J, X)"), "shaft first");
+            assertFalse(all.contains("Non constatés"), "no list of what wasn't seen");
+            assertFalse(all.contains("Non renseigné"), "no « non renseigné »");
 
             // Poppins for the titles, Liberation Sans standing in for Arial; never a PDF base-14 font
             Set<String> fonts = fonts(document);
@@ -135,8 +143,8 @@ class ExpertiseReportPdfTest {
         save("assemblage", pdf, service);
         try (PDDocument document = PDDocument.load(pdf)) {
             String cover = text(document, 1, 1);
-            assertTrue(cover.contains("RAPPORT D'ASSEMBLAGE"), "kicker");
-            assertTrue(cover.contains("Assemblage pompe"), "title");
+            assertTrue(cover.contains("ASSEMBLAGE POMPE"), "the kind as kicker");
+            assertTrue(cover.contains("Rapport d'assemblage"), "title");
             assertTrue(cover.contains("N° d'ordre de fabrication WH.MO.00533"), "production order");
             assertTrue(cover.contains("N° de série 16C003F"), "serial number, the report's equipment");
             assertTrue(cover.contains("Date d'assemblage 08/10/2026"), "assembly date");
@@ -167,6 +175,47 @@ class ExpertiseReportPdfTest {
             assertTrue(all.contains("Protection de l'aspiration et du refoulement de la pompe"), "the checklist");
             assertTrue(all.contains("Rectification de l'alésage du couvercle arrière"), "points to improve");
             assertTrue(all.contains("VALIDATION MANUFACTURING") && all.contains("VALIDATION QUALITÉ"), "signature boxes");
+        }
+    }
+
+    // the meeting of 02/12/2026: one value per geometric check (« Valeur max »), « NA » on any measure,
+    // a short chapter after the previous one, an added part without its « pièce ajoutée » mark
+    @Test
+    void rendersTheWorkshopsChanges() throws Exception
+    {
+        Rows r = new Rows();
+        r.identity("Client", "OCP S.A", "Client / dossier");
+        r.identity("N° de commande / OT", "WO-RO-055214", "Client / dossier");
+        // added parts go with the inspection's pages
+        r.part("Inspection des pièces > Roue", List.of("Bon état"), "Nettoyage et réutilisation");
+        r.single("Contrôles géométriques > Concentricité de l'arbre au démontage : Mesures", "concentricite-arbre", "0.12");
+        r.text("Contrôles géométriques > Concentricité de l'arbre au démontage : Commentaire", null);
+        r.na("Contrôles géométriques > Perpendicularité au démontage : Mesures", null, "perpendicularite", 1);
+        r.text("Contrôles géométriques > Perpendicularité au démontage : Commentaire", null);
+        String page = "Contrôles dimensionnels > Arbre et palier au démontage : ";
+        r.measure(page + "J", "Jeux de la pompe (J, X)", "coupe-pompe", false, "0.41");
+        r.na(page + "X", "Jeux de la pompe (J, X)", null, 50);
+        r.measure(page + "J5", "Jeux palier / arbre (J5 à J8)", "arbre-palier", false, "0.02");
+        r.text("Commentaires supplémentaires : Observations", "RAS");
+        SubmissionReport base = report("Rapport d'expertise V2 (complet)", r.rows);
+        SubmissionReport report = new SubmissionReport(base.title(), base.type(), base.version(), base.instructions(),
+                base.submissionId(), base.equipment(), base.inspectionDate(), base.inspector(), base.submittedAt(), base.status(),
+                base.remarks(), base.answers(),
+                List.of(new SubmissionReport.ExtraPart("Bague d'usure", "Bon état", null, "Nettoyage et réutilisation", List.of(), List.of())),
+                null, null);
+
+        SubmissionPdfService service = service();
+        byte[] pdf = service.render(report);
+        save("expertise-v2-atelier", pdf, service);
+        try (PDDocument document = PDDocument.load(pdf)) {
+            String all = text(document, 1, document.getNumberOfPages());
+            assertTrue(all.contains("Valeur max (mm)"), "one value per geometric check");
+            assertFalse(all.contains("Prise 1 Prise 2"), "no readings' columns in the geometric checks");
+            assertTrue(all.contains("Perpendicularité NA"), "a check marked NA: " + all);
+            assertTrue(all.contains("X — NA"), "a dimensional measure marked NA");
+            assertTrue(all.contains("Bague d'usure"), "the added part");
+            assertFalse(all.contains("pièce ajoutée"), "no « pièce ajoutée » mark");
+            assertTrue(all.contains("1 non applicable"), "the NA counted in the chapter's line");
         }
     }
 
@@ -427,6 +476,31 @@ class ExpertiseReportPdfTest {
             if (group != null) data.put("group", group);
             if (out) data.put("out", true);
             add(label, readings.length == 0 ? null : String.join(" · ", readings), "MEASURE", data, List.of(), List.of(), group);
+        }
+
+        // a geometric check of one value (« Valeur max »: the form's maxReadings is 1)
+        void single(String label, String drawing, String value)
+        {
+            var data = JSON.createObjectNode();
+            data.set("readings", JSON.valueToTree(List.of(value)));
+            data.put("average", value);
+            data.put("unit", "mm");
+            data.put("maxReadings", 1);
+            if (drawing != null) data.put("drawing", "/expertise/" + drawing + ".png");
+            add(label, value, "MEASURE", data, List.of(), List.of(), null);
+        }
+
+        // a measure marked « NA »: it doesn't apply
+        void na(String label, String group, String drawing, int maxReadings)
+        {
+            var data = JSON.createObjectNode();
+            data.putArray("readings");
+            data.put("na", true);
+            data.put("unit", "mm");
+            data.put("maxReadings", maxReadings);
+            if (drawing != null) data.put("drawing", "/expertise/" + drawing + ".png");
+            if (group != null) data.put("group", group);
+            add(label, "NA", "MEASURE", data, List.of(), List.of(), group);
         }
 
         void summary(String label)

@@ -94,14 +94,15 @@ export const TextField = ({ value, onChange, multiline = true, placeholder, voic
 // filters the list (accents and case ignored); a pick fills the field; anything else can still be typed.
 // options: [{ value, kind: "suggestion" | "known" }] — known: written in an earlier report.
 const MAX_SHOWN = 8;
-export const SearchField = ({ value, onChange, options, placeholder, voice, disabled, label }) => {
+// options: [{ value, kind, hint? }] — hint: what's shown beside it (a type's manufacturer), else « Suggestion » / « Déjà saisi »
+export const SearchField = ({ value, onChange, options, placeholder, voice, disabled, label, maxShown = MAX_SHOWN }) => {
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(-1);
     const typed = searchKey(value);
     // the value as it stands is one of the options: show them all, to change it
     const exact = options.some((o) => searchKey(o.value) === typed);
     const matches = (typed && !exact ? options.filter((o) => searchKey(o.value).includes(typed)) : options);
-    const shown = matches.slice(0, MAX_SHOWN);
+    const shown = matches.slice(0, maxShown);
     const pick = (option) => { onChange(() => option.value); setOpen(false); setActive(-1); };
     const onKeyDown = (e) => {
         if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((i) => Math.min(i + 1, shown.length - 1)); }
@@ -134,11 +135,11 @@ export const SearchField = ({ value, onChange, options, placeholder, voice, disa
                                 className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm ${i === active
                                     ? "bg-[#1A75BC]/10 text-[#0F2A49] dark:text-white" : "text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-700"}`}>
                                 <span>{o.value}</span>
-                                <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">{o.kind === "known" ? "Déjà saisi" : "Suggestion"}</span>
+                                <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">{o.hint ?? (o.kind === "known" ? "Déjà saisi" : "Suggestion")}</span>
                             </li>
                         ))}
-                        {matches.length > MAX_SHOWN && (
-                            <li className="px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400">{matches.length - MAX_SHOWN} autre(s) : précisez la recherche.</li>
+                        {matches.length > maxShown && (
+                            <li className="px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400">{matches.length - maxShown} autre(s) : précisez la recherche.</li>
                         )}
                     </ul>
                 )}
@@ -371,37 +372,72 @@ export const ChoiceField = ({ value, onChange, options, mic, disabled, compact =
 // value: { readings, out } — out: the technician marked the measure « hors tolérance »
 export const MeasureField = ({ value, onChange, options, label, mic, disabled }) => {
     const [draft, setDraft] = useState("");
+    // one value (the geometric checks: « Valeur max », meeting of 02/12/2026), or several readings and their average
+    const single = Number(options.maxReadings) === 1;
+    const na = !!value.na;
     const voice = mic?.((text) => {
         // "0 virgule 05 millimètres" → "0,05 mm" → "0,05": the unit is the field's
         const said = dictatedMeasure(text).replace(/\s*(mm|millim[eè]tres?)$/i, "").trim();
-        if (readingOf(said) !== null) onChange((v) => ({ ...v, readings: [...v.readings, said] }));
+        if (single) onChange((v) => ({ ...v, na: false, readings: said ? [said] : [] }));
+        else if (readingOf(said) !== null) onChange((v) => ({ ...v, na: false, readings: [...v.readings, said] }));
         else setDraft(said);
     });
     const unit = options.unit ? ` ${options.unit}` : "";
+    // A value typed is kept as soon as the field is left (the next page, « Envoyer »): it used to stay in the box
+    // until « Ajouter une prise », and a measure typed without it was missing from the report. One that isn't a
+    // number is kept too, in red: the report can't be sent with it
     const add = () => {
-        if (readingOf(draft) === null) return;
-        onChange((v) => ({ ...v, readings: [...v.readings, draft.trim()] }));
+        const typed = draft.trim();
+        if (!typed) return;
+        onChange((v) => ({ ...v, na: false, readings: [...v.readings, typed] }));
         setDraft("");
     };
     const average = averageOf(value.readings);
     const invalid = value.readings.some((r) => readingOf(r) === null);
+    const toggleNa = () => {
+        setDraft("");
+        onChange((v) => (v.na ? { ...v, na: false } : { ...v, na: true, readings: [], out: false }));
+    };
+    const naButton = (
+        <button type="button" role="switch" aria-checked={na} disabled={disabled} onClick={toggleNa}
+            title="La mesure ne s'applique pas à cette pompe"
+            className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:opacity-40 ${na
+                ? "border-slate-500 bg-slate-600 text-white dark:border-slate-400 dark:bg-slate-300 dark:text-slate-900"
+                : "border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"}`}>
+            NA
+        </button>
+    );
     return (
     <div className="space-y-2">
         {options.drawing && (
             <img src={options.drawing} alt={`Illustration : ${label}`} className="mx-auto h-36 w-full max-w-sm object-contain" />
         )}
+        {single ? (
+            <div className="flex items-center gap-2">
+                <input value={na ? "" : value.readings[0] ?? ""} inputMode="decimal" enterKeyHint="done" disabled={disabled || na}
+                    onChange={(e) => onChange((v) => ({ ...v, na: false, readings: e.target.value.trim() ? [e.target.value] : [] }))}
+                    placeholder={na ? "Non applicable" : `Valeur max${unit}`} aria-label={`Valeur max : ${label}`}
+                    className={`${fieldInput} min-w-0 max-w-40 tabular-nums ${invalid ? "border-red-400" : ""}`} />
+                {!na && <MicButton voice={voice} disabled={disabled} />}
+                {naButton}
+            </div>
+        ) : (
         <div className="flex items-center gap-2">
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} inputMode="decimal" enterKeyHint="done" disabled={disabled}
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={add} inputMode="decimal" enterKeyHint="done" disabled={disabled || na}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
-                placeholder={`Valeur${unit}`} aria-label={`Nouvelle prise : ${label}`} className={`${fieldInput} min-w-0 max-w-40 tabular-nums`} />
-            <MicButton voice={voice} disabled={disabled} />
-            <button type="button" onClick={add} disabled={disabled || readingOf(draft) === null}
+                placeholder={na ? "Non applicable" : `Valeur${unit}`} aria-label={`Nouvelle prise : ${label}`} className={`${fieldInput} min-w-0 max-w-40 tabular-nums`} />
+            {!na && <MicButton voice={voice} disabled={disabled} />}
+            {!na && (
+            <button type="button" onClick={add} disabled={disabled || !draft.trim()}
                 aria-label="Ajouter une prise"
                 className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#1A75BC] px-3 py-2 text-sm font-medium text-[#1A75BC] transition hover:bg-[#1A75BC]/10 disabled:opacity-40 dark:border-[#5BC6E8] dark:text-[#5BC6E8]">
                 <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter<span className="hidden sm:inline">&nbsp;une prise</span>
             </button>
+            )}
+            {naButton}
         </div>
-        {value.readings.length > 0 && (
+        )}
+        {!single && !na && value.readings.length > 0 && (
             <table className="w-full max-w-md text-sm">
                 <thead>
                     <tr className="text-left text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -431,17 +467,22 @@ export const MeasureField = ({ value, onChange, options, label, mic, disabled })
             </table>
         )}
         <VoiceStatus voice={voice} />
-        {invalid && <p className="text-xs text-red-600 dark:text-red-400">Une prise n'est pas un nombre : elle ne compte pas dans la moyenne.</p>}
+        {na && <p className="text-xs text-slate-600 dark:text-slate-300">Marquée « NA » : la mesure ne s'applique pas. Touchez NA pour la saisir.</p>}
+        {invalid && !na && <p className="text-xs text-red-600 dark:text-red-400">
+            {single ? "Ce n'est pas un nombre : corrigez la valeur (ex. 0,05)." : "Une prise n'est pas un nombre : corrigez-la (ex. 0,05) ; le rapport ne peut pas être envoyé avec."}
+        </p>}
         {/* the technician's judgement: no limit is stored yet (option A), so the flag is set by hand */}
+        {!na && (
         <button type="button" role="switch" aria-checked={!!value.out} disabled={disabled || average === null}
             onClick={() => onChange((v) => ({ ...v, out: !v.out }))}
-            title={average === null ? "Ajoutez une prise d'abord" : undefined}
+            title={average === null ? (single ? "Saisissez la valeur d'abord" : "Ajoutez une prise d'abord") : undefined}
             className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition disabled:opacity-40 ${value.out
                 ? "border-red-400 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
                 : "border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"}`}>
             <AlertTriangle className="h-4 w-4" aria-hidden="true" />
             {value.out ? "Hors tolérance — touchez pour annuler" : "Marquer hors tolérance"}
         </button>
+        )}
     </div>)
 };
 

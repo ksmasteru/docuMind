@@ -169,4 +169,88 @@ class StructuredAnswersTest {
         assertTrue(StructuredAnswers.isV2("Rapport d'expertise V2 (démontage)"));
         assertFalse(StructuredAnswers.isV2("Rapport d'expertise (démontage)"));
     }
+
+    // ------------------------------------------------------------------ meetings of 30/11–02/12/2026
+
+    private CheckListItem labelled(String label, AnswerType type, String options) throws Exception
+    {
+        CheckListItem item = item(type, options);
+        item.setLabelFr(label);
+        return item;
+    }
+
+    @Test
+    void measure_naIsAnAnswerWithoutReadings() throws Exception
+    {
+        CheckListItem check = item(AnswerType.MEASURE, "{ \"unit\": \"mm\", \"maxReadings\": 1 }");
+        StructuredAnswers.Normalized na = answers.normalize(check, "{\"readings\": [], \"na\": true}", true);
+        assertFalse(na.blank(), "NA counts as answered");
+        assertEquals("{\"readings\":[],\"na\":true}", na.value());
+        // NA and a value at once: one or the other
+        assertThrows(InvalidResponseException.class, () -> answers.normalize(check, "{\"readings\": [0.1], \"na\": true}", true));
+        assertThrows(InvalidResponseException.class, () -> answers.normalize(check, "{\"readings\": [], \"na\": \"oui\"}", true));
+        // read back: « NA », no average, and the form's single value
+        StructuredAnswers.Readable read = answers.describe(check, na.value());
+        assertEquals("NA", read.text());
+        assertTrue(read.data().path("na").asBoolean());
+        assertTrue(read.data().path("average").isNull());
+        assertEquals(1, read.data().path("maxReadings").asInt());
+        // a measure with a value: not NA
+        StructuredAnswers.Readable value = answers.describe(check, answers.normalize(check, "{\"readings\": [0.12]}", true).value());
+        assertFalse(value.data().path("na").asBoolean());
+        assertEquals("0,12 mm", value.text());
+    }
+
+    @Test
+    void formOptions_requiredIsTrueOrFalse() throws Exception
+    {
+        assertTrue(answers.checkOptions(AnswerType.TEXT, mapper.readTree("{\"required\": true}"), 1).contains("\"required\":true"));
+        assertThrows(InvalidFormException.class,
+                () -> answers.checkOptions(AnswerType.TEXT, mapper.readTree("{\"required\": \"oui\"}"), 1));
+    }
+
+    @Test
+    void partNames_onlyThePartsOfThisForm() throws Exception
+    {
+        List<CheckListItem> questions = List.of(
+                labelled("Informations générales : Client", AnswerType.TEXT, null),
+                labelled("Inspection des pièces > Corps de pompe : Photos", AnswerType.IMAGE, null),
+                labelled("Inspection des pièces > Roue : Photos", AnswerType.IMAGE, null),
+                labelled("Garniture mécanique > Identification : Type", AnswerType.TEXT, null),
+                labelled("Garniture mécanique > Chemise : Photos", AnswerType.IMAGE, null));
+
+        String json = answers.normalizePartNames(java.util.Map.of(
+                "Inspection des pièces > Corps de pompe", "  Corps de volute ",
+                "Garniture mécanique > Chemise", "Chemise d'arbre"), questions);
+        java.util.Map<String, String> saved = answers.readPartNames(json);
+        assertEquals("Corps de volute", saved.get("Inspection des pièces > Corps de pompe"));
+        assertEquals("Chemise d'arbre", saved.get("Garniture mécanique > Chemise"));
+
+        // the form's own name, or a blank one: nothing renamed
+        assertNull(answers.normalizePartNames(java.util.Map.of("Inspection des pièces > Roue", "Roue", "Inspection des pièces > Corps de pompe", " "), questions));
+        // a page that isn't a part of this form: the general information, the seal's identification, another form's
+        assertThrows(InvalidResponseException.class,
+                () -> answers.normalizePartNames(java.util.Map.of("Informations générales", "Client"), questions));
+        assertThrows(InvalidResponseException.class,
+                () -> answers.normalizePartNames(java.util.Map.of("Garniture mécanique > Identification", "Fiche"), questions));
+        assertThrows(InvalidResponseException.class,
+                () -> answers.normalizePartNames(java.util.Map.of("Inspection des pièces > Palier", "Palier AR"), questions));
+        // a name that would break the labels
+        assertThrows(InvalidResponseException.class,
+                () -> answers.normalizePartNames(java.util.Map.of("Inspection des pièces > Roue", "Roue : fonte"), questions));
+        assertThrows(InvalidResponseException.class,
+                () -> answers.normalizePartNames(java.util.Map.of("Inspection des pièces > Roue", "x".repeat(81)), questions));
+    }
+
+    @Test
+    void partNames_renameTheLabelsThePdfReads()
+    {
+        java.util.Map<String, String> names = java.util.Map.of("Inspection des pièces > Corps de pompe", "Corps de volute");
+        assertEquals("Inspection des pièces > Corps de volute : Photos",
+                StructuredAnswers.renamed("Inspection des pièces > Corps de pompe : Photos", names));
+        assertEquals("Inspection des pièces > Roue : Photos", StructuredAnswers.renamed("Inspection des pièces > Roue : Photos", names));
+        assertEquals("Informations générales : Client", StructuredAnswers.renamed("Informations générales : Client", names));
+        assertNull(StructuredAnswers.partPage("Garniture mécanique > Identification : Type"));
+        assertEquals("Garniture mécanique > Chemise", StructuredAnswers.partPage("Garniture mécanique > Chemise : Photos"));
+    }
 }

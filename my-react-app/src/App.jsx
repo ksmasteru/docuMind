@@ -25,6 +25,7 @@ import AssignTask from "./AssignTask";
 import Orders from "./Orders";
 import Review from "./Review";
 import ReviewReport from "./ReviewReport";
+import EditReport from "./EditReport";
 import Dashboard from "./Dashboard";
 import Pumps from "./Pumps";
 import AlertDetail, { AlertsIndex } from "./AlertDetail";
@@ -112,6 +113,7 @@ export default function App() {
           <Route path="/orders" element={<ProtectedRoute><Orders/></ProtectedRoute>}/>
           <Route path="/review" element={<ProtectedRoute><Review/></ProtectedRoute>}/>
           <Route path="/review/:id" element={<ProtectedRoute><ReviewReport/></ProtectedRoute>}/>
+          <Route path="/review/:id/modifier" element={<ProtectedRoute><EditReport/></ProtectedRoute>}/>
           {/* the workshop loop: each role's queue, a new request (Sales, or a manager from an alert), one intervention */}
           <Route path="/atelier" element={<ProtectedRoute><Workshop/></ProtectedRoute>}/>
           <Route path="/atelier/nouvelle" element={<ProtectedRoute><WorkshopRequest/></ProtectedRoute>}/>

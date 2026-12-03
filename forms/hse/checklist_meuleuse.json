@@ -1,0 +1,54 @@
+{
+  "title": "Check-list meuleuse",
+  "type": "INSPECTION",
+  "instructions": "L'opérateur inspecte la meuleuse avant de commencer les travaux : une checklist par jour. Bon = conforme, Mauvais = non conforme. Un point critique noté « Mauvais » demande un commentaire.",
+  "fillRoles": [
+    "USER",
+    "MANAGER",
+    "WORKSHOP_LEAD",
+    "HSE"
+  ],
+  "readRoles": [
+    "HSE",
+    "WORKSHOP_LEAD",
+    "MANAGER"
+  ],
+  "items": [
+    {
+      "labelFr": "L'alimentation est en bon état (fil non dénudé et sans réparation artisanale)",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Le disque est correctement fixé à l'outil et serré avec l'outil de serrage fourni par le fabricant seulement, exempt de défaut, fissure ou trace de corrosion",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Les spécifications du disque (ou de la brosse) sont conformes à l'outil avec lequel il sera utilisé (vitesse de rotation maximale, épaisseur, etc.)",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "La poignée latérale est en place (droite ou gauche)",
+      "labelAr": null,
+      "critical": false,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "Le garde protecteur est en place et positionné selon l'utilisation de l'outil pour le travail à effectuer",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    },
+    {
+      "labelFr": "L'interrupteur de mise en marche actionne l'outil lorsqu'il est pressé et l'arrête lorsqu'il est relâché",
+      "labelAr": null,
+      "critical": true,
+      "answerType": "BON_MAUVAIS"
+    }
+  ]
+}

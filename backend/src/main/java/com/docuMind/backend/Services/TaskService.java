@@ -151,9 +151,14 @@ public class TaskService {
     // it. Empty while it waits.
     public static Optional<TaskEvent> decisionOn(List<TaskEvent> history, Instant sentAt)
     {
+        // a version the manager wrote after validating the report (« Modifier le rapport ») is validated by
+        // that edit itself (recordEdit)
         return history.stream()
-            .filter(e -> e.getFromStatus() == TaskStatus.SUBMITTED && e.getToStatus() != TaskStatus.SUBMITTED
-                && !e.getOccurredAt().isBefore(sentAt))
+            .filter(e -> !e.getOccurredAt().isBefore(sentAt)
+                && ((e.getEventType() != com.docuMind.backend.model.enums.EventType.EDITED
+                        && e.getFromStatus() == TaskStatus.SUBMITTED && e.getToStatus() != TaskStatus.SUBMITTED)
+                    || (e.getEventType() == com.docuMind.backend.model.enums.EventType.EDITED
+                        && e.getToStatus() == TaskStatus.APPROVED)))
             .findFirst();
     }
 
@@ -272,9 +277,28 @@ public class TaskService {
             if (!template.isActive())
                 throw new FormNotActiveException("form " + templateId + " is not active anymore");
             taskOrder.setTemplateId(templateId);
+            // an expertise report: the « Informations générales » the manager filled in go with the task
+            taskOrder.setPrefill(normalizePrefill(task.prefill(), template));
         }
+        else if (task.prefill() != null && !task.prefill().isEmpty())
+            throw new com.docuMind.backend.exception.InvalidResponseException("the « Informations générales » need the report they belong to (templateId)");
 
         TaskModel order = taskRepository.save(taskOrder);
+
+        // the manufacturer and the type the manager entered: the pump list learns the ones it doesn't have
+        // (PumpCatalogService, once the task is saved)
+        if (order.getPrefill() != null)
+        {
+            Map<String, String> entered = readPrefill(order.getPrefill());
+            CheckListTemplate template = checkListTemplateRepository.findById(order.getTemplateId()).orElse(null);
+            if (template != null)
+            {
+                String manufacturer = valueOf(template, entered, IDENTITY_PREFIX + "Fabricant");
+                String type = valueOf(template, entered, IDENTITY_PREFIX + "Type");
+                if (manufacturer != null || type != null)
+                    events.publishEvent(new com.docuMind.backend.model.PumpEnteredEvent(manufacturer, type, manager.getName()));
+            }
+        }
 
         // creating an event of task creation : nothing -> ASSIGNED
         TaskEvent taskEvent = TaskEvent.statusChanged(order.getId(), order.getEquipmentId(),
@@ -283,6 +307,117 @@ public class TaskService {
         taskEventRepository.save(taskEvent);
         
         return order.getId();
+    }
+
+    // ------------------------------------------------------------------ the manager's « Informations générales »
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    static final String IDENTITY_PREFIX = "Informations générales : ";
+
+    // The « Informations générales » of an expertise report, filled in by the manager when he sends the task:
+    // each one a text or date question of that page of the form, the blank ones left out. As JSON for
+    // TaskModel.prefill; null when there are none. A wrong one is a bad request (400)
+    static String normalizePrefill(Map<String, String> prefill, CheckListTemplate template)
+    {
+        if (prefill == null || prefill.isEmpty())
+            return null;
+        String title = template.getTitle() == null ? "" : template.getTitle().strip().toLowerCase();
+        if (!title.startsWith(com.docuMind.backend.services.StructuredAnswers.V2_PREFIX))
+            throw new com.docuMind.backend.exception.InvalidResponseException("only an expertise report takes « Informations générales » filled in by the manager");
+        var out = JSON.createObjectNode();
+        for (var e : prefill.entrySet())
+        {
+            String value = e.getValue() == null ? "" : e.getValue().strip();
+            if (value.isEmpty())
+                continue;
+            var item = template.getQuestions().stream().filter(q -> q.getId().equals(e.getKey())).findFirst()
+                    .orElseThrow(() -> new com.docuMind.backend.exception.InvalidResponseException("question " + e.getKey() + " isn't in the form " + template.getTitle()));
+            var type = item.getAnswerType();
+            if (item.getLabelFr() == null || !item.getLabelFr().startsWith(IDENTITY_PREFIX)
+                    || (type != com.docuMind.backend.model.enums.AnswerType.TEXT && type != com.docuMind.backend.model.enums.AnswerType.DATE))
+                throw new com.docuMind.backend.exception.InvalidResponseException("question " + item.getPosition() + " isn't one of the « Informations générales »");
+            if (value.length() > 255)
+                throw new com.docuMind.backend.exception.InvalidResponseException("« " + item.getLabelFr().substring(IDENTITY_PREFIX.length()) + " » : 255 characters at most");
+            if (type == com.docuMind.backend.model.enums.AnswerType.DATE)
+                try { LocalDate.parse(value); }
+                catch (java.time.format.DateTimeParseException ex) {
+                    throw new com.docuMind.backend.exception.InvalidResponseException("« " + item.getLabelFr().substring(IDENTITY_PREFIX.length()) + " » : a date is YYYY-MM-DD");
+                }
+            out.put(item.getId(), value);
+        }
+        return out.isEmpty() ? null : out.toString();
+    }
+
+    // the value entered for the question with this label, null when none
+    private static String valueOf(CheckListTemplate template, Map<String, String> entered, String label)
+    {
+        return template.getQuestions().stream().filter(q -> label.equals(q.getLabelFr()))
+                .map(q -> entered.get(q.getId())).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
+    }
+
+    // what the manager filled in, by question id; empty when nothing
+    public static Map<String, String> readPrefill(String json)
+    {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        if (json == null || json.isBlank())
+            return out;
+        try {
+            JSON.readTree(json).fields().forEachRemaining(e -> out.put(e.getKey(), e.getValue().asText()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // a row written by hand: nothing imposed
+        }
+        return out;
+    }
+
+    // The « Informations générales » the manager filled in for this task's report, for the technician's form
+    // (and the manager): his technician, its manager, or any manager / admin. Empty when there are none
+    public Map<String, String> prefillOf(String taskId, String email)
+    {
+        TaskModel task = taskRepository.findById(taskId).orElseThrow(
+            () -> new TaskNotFoundException("no task found with id :" + taskId));
+        boolean manager = userRepository.findByEmail(email)
+                .map(u -> u.getRole() == UserRole.MANAGER || u.getRole() == UserRole.ADMIN).orElse(false);
+        if (!email.equals(task.getTechnicianEmail()) && !email.equals(task.getManagerEmail()) && !manager)
+            throw new AccessDeniedException("task not assigned to this user");
+        return readPrefill(task.getPrefill());
+    }
+
+    // the same, for the server's own checks (SubmissionService imposes them on the report)
+    public Map<String, String> prefillOf(String taskId)
+    {
+        return taskRepository.findById(taskId).map(t -> readPrefill(t.getPrefill())).orElse(Map.of());
+    }
+
+    // ------------------------------------------------------------------ a report edited by the manager
+
+    // the statuses in which the manager may rewrite the report: waiting for his review, or validated
+    public static final Set<TaskStatus> EDITABLE = EnumSet.of(TaskStatus.SUBMITTED, TaskStatus.APPROVED);
+
+    // The task whose report this manager may rewrite (SubmissionService.editSubmission): its report is the
+    // latest one, waiting for review or validated. Refused while the technician has it back (RETURNED…)
+    public TaskModel editableTask(String taskId, String submissionId)
+    {
+        TaskModel task = taskRepository.findById(taskId).orElseThrow(
+            () -> new TaskNotFoundException("no task found with id :" + taskId));
+        if (!EDITABLE.contains(task.getStatus()))
+            throw new InvalidTaskException("Ce rapport ne peut être modifié que lorsqu'il attend la validation ou après celle-ci.");
+        if (task.getLatestSubmissionId() != null && !task.getLatestSubmissionId().equals(submissionId))
+            throw new InvalidTaskException("Une version plus récente de ce rapport existe : modifiez la dernière.");
+        return task;
+    }
+
+    // A new version written by the manager: it becomes the task's report, and the history says so. A task
+    // already validated stays validated: the event stands as the validation of the new version (decisionOn)
+    @Transactional
+    public void recordEdit(String taskId, String managerEmail, String submissionId, int version)
+    {
+        TaskModel task = taskRepository.findById(taskId).orElseThrow(
+            () -> new TaskNotFoundException("no task found with id :" + taskId));
+        task.setLatestSubmissionId(submissionId);
+        taskRepository.save(task);
+        TaskEvent event = TaskEvent.edited(taskId, task.getEquipmentId(), managerEmail, task.getStatus(),
+                "Version " + version + " du rapport", Instant.now());
+        taskEventRepository.save(event);
     }
 
     // A check task for an alert (CheckService), created like any task: ASSIGNED, with its creation in the

@@ -97,6 +97,12 @@ public class ReportVerification {
                     field(text, a.getValue());
                     field(text, a.getComment());
                 });
+        // the renamed parts and the manager's version (2026-12): only when there are, so every report already
+        // printed keeps its fingerprint
+        if (submission.getPartNames() != null)
+            field(text, "parts:" + submission.getPartNames());
+        if (submission.getEditedBy() != null)
+            field(text, "editedBy:" + submission.getEditedBy() + "|" + submission.getPreviousSubmissionId());
         return sha256(text.toString());
     }
 

@@ -35,7 +35,7 @@ class FormFilesTest {
     private List<Path> formFiles() throws IOException
     {
         List<Path> files = new ArrayList<>();
-        for (String folder : List.of("quality", "workshop"))
+        for (String folder : List.of("quality", "workshop", "hse"))
             try (Stream<Path> listed = Files.list(FORMS.resolve(folder))) {
                 listed.filter(p -> p.toString().endsWith(".json")).sorted().forEach(files::add);
             }
@@ -52,7 +52,7 @@ class FormFilesTest {
     {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
         List<Path> files = formFiles();
-        assertEquals(12, files.size(), "8 quality forms, the assembly report and the 3 v2 expertise reports: " + files);
+        assertEquals(17, files.size(), "8 quality forms, the assembly report, the 3 v2 expertise reports and 5 HSE forms: " + files);
         for (Path file : files)
         {
             FormCreationDto form = read(file);

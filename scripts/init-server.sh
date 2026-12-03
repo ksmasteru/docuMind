@@ -14,9 +14,11 @@
 #   4. runs forms/server_db_check.sql, and offers to apply the fixes it prints
 #   5. creates the admin account
 #   6. creates one account per line of roles_accounts.txt; the role is the part before the @
-#   7. creates the forms in forms/quality/*.json and forms/workshop/*.json
+#   7. creates the forms in forms/quality/*.json, forms/workshop/*.json and forms/hse/*.json
 #  7b. makes the quality control sheets fillable by technicians on a server whose forms predate it
 #      (scripts/control_sheets_technicians.sql: adds USER, never removes a role)
+#  7d. brings the expertise and assembly forms up to date with the meetings of 30/11–02/12/2026
+#      (scripts/reports_improvements_2026-12.sql)
 #   8. gives the manager his team: the technicians in no team join it (scripts/team_seed.sql),
 #      only the first time, so a technician he removed later is not put back
 #   9. schedules the nightly backup (scripts/backup-db.sh, 02:30, 14 days kept) and takes one now
@@ -458,8 +460,8 @@ done < roles_accounts.txt
 fi
 
 
-step "7. Forms (forms/quality/*.json, forms/workshop/*.json)"
-for form in forms/quality/*.json forms/workshop/*.json; do
+step "7. Forms (forms/quality/*.json, forms/workshop/*.json, forms/hse/*.json)"
+for form in forms/quality/*.json forms/workshop/*.json forms/hse/*.json; do
   [ -e "$form" ] || continue
   api POST /api/v1/forms/ "$form"
   case "$HTTP" in
@@ -500,6 +502,25 @@ if $COMPOSE exec -T postgres true >/dev/null 2>&1; then
     fi
   else
     fail "HDX: $(cat "$TMP/hdx")"
+  fi
+else
+  skip "the postgres container is not reachable from here"
+fi
+
+
+step "7d. Report improvements of 30/11–02/12/2026 (scripts/reports_improvements_2026-12.sql)"
+# forms created before 2026-12-02: renamed fields, mandatory fields, one value per geometric check, « Pièces à
+# changer », the assembly report's photo last, the task history's EDITED event. Safe to run again
+if $COMPOSE exec -T postgres true >/dev/null 2>&1; then
+  if psql_exec -At < scripts/reports_improvements_2026-12.sql > "$TMP/improvements" 2>&1; then
+    changed=$(sed -n 's/^UPDATE \([0-9]*\)$/\1/p' "$TMP/improvements" | awk '{ n += $1 } END { print n + 0 }')
+    if [ "${changed:-0}" -gt 0 ]; then
+      ok "$changed form question(s) brought up to date"
+    else
+      skip "the forms are already up to date"
+    fi
+  else
+    fail "report improvements: $(cat "$TMP/improvements")"
   fi
 else
   skip "the postgres container is not reachable from here"

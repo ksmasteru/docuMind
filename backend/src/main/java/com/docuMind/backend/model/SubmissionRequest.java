@@ -56,9 +56,19 @@ public record SubmissionRequest(
     String draftId,
     // optional: the form's state as the app keeps it (what a draft holds). For a task's report it is
     // kept as the task's draft, so that a report sent back reopens as it was sent, photos included
-    String draftPayload
+    String draftPayload,
+    // v2 expertise reports only, optional: the parts renamed by the technician, by their page
+    // ("Inspection des pièces > Corps de pompe" → "Corps de volute"). The report shows the new name
+    java.util.Map<String, String> partNames
 )
 {
+    // the same request with other answers (the « Informations générales » the manager filled in, imposed)
+    public SubmissionRequest withAnswers(List<AnswerItem> other)
+    {
+        return new SubmissionRequest(templateId, equipment, inspectionDate, remarks, other, taskId, extraParts,
+                draftId, draftPayload, partNames);
+    }
+
     public record ExtraPart(
         @NotBlank(message = "an added part needs a name")
         @Size(max = 255, message = "a part name is at most 255 characters")

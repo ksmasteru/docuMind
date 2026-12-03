@@ -292,7 +292,9 @@ if (!photoQuestion) {
   ok(!!photo, "a photo is uploaded");
   const body = () => ({
     templateId: template.id, taskId: task, equipment: PUMP, inspectionDate: today, remarks: null,
-    answers: template.questions.map((q) => ({ itemId: q.id, value: q.id === photoQuestion.id ? JSON.stringify([{ imageId: photo, title: "Vue d'ensemble", comment: "" }]) : "" })),
+    // the mandatory fields filled in (since 2026-12-02: « Matricule / N° de série », « Fabricant »)
+    answers: template.questions.map((q) => ({ itemId: q.id, value: q.id === photoQuestion.id ? JSON.stringify([{ imageId: photo, title: "Vue d'ensemble", comment: "" }])
+        : q.options?.required ? "E2E" : "" })),
     draftPayload: JSON.stringify({ v: 1, index: 0, remarks: "", answers: {}, extraParts: [] }),
   });
   r = await call(T, "POST", "/api/v1/submissions", body());
