@@ -3,6 +3,30 @@
 Everything after step 2 (filling `.env`) is done by [scripts/init-server.sh](scripts/init-server.sh). It can be
 run again at any time: what already exists (accounts, forms) is skipped, never changed.
 
+## The shared server behind the Cloudflare tunnel (since 2026-12-04)
+
+The main platform runs at **https://greensense.mimsc.top** on a machine shared with other apps, among them
+documind-rapports (the report platform, `/opt/documind`, project `documind`, https://rapport.mimsc.top).
+So this stack keeps to itself (docker-compose.server.yml):
+
+- folder **`/opt/greensense`**, Compose project **`greensense`** (`COMPOSE_PROJECT_NAME` in `.env`): never
+  `documind`, which would take over the report platform's containers and database;
+- ports on 127.0.0.1 only: **4274** (proxy, the tunnel's route), **8081** (backend), **5434** (postgres),
+  **9091** (prometheus), **3002** (grafana); the web app, Redis and analysis-service publish none;
+- no Caddy on the host: the `proxy` service (server-proxy/Caddyfile) splits `/api/*` and the rest, and the
+  tunnel's route is **HTTP** `127.0.0.1:4274` (HTTPS there fails: "first record does not look like a TLS handshake").
+
+```sh
+git clone git@github.com:ksmasteru/docuMind.git /opt/greensense && cd /opt/greensense
+git checkout test
+cp .env.server.example .env        # FRONT_END_URL and COMPOSE_PROJECT_NAME=greensense are already in it
+./scripts/init-server.sh --no-proxy
+```
+
+The script does not schedule the nightly backup when the report platform's is already in the crontab:
+`(sudo crontab -l; echo "45 2 * * * cd /opt/greensense && ./scripts/backup-db.sh >> backups/backup.log 2>&1") | sudo crontab -`.
+The rest of this guide describes a server of its own (`/opt/documind`, Caddy, ports 8080/5173).
+
 ## Fresh server: the short version
 
 1. At the hosting provider: open ports 80 and 443 (and keep SSH open).

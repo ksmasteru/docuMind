@@ -1,0 +1,21 @@
+# The one address the Cloudflare tunnel points to (docker-compose.server.yml, service "proxy"):
+# https://greensense.mimsc.top → cloudflared on the server → 127.0.0.1:4274 → here.
+# The web app calls /api/... on its own address (VITE_API_URL is blank), so this sends /api to the
+# backend and everything else to the web app. "backend" and "front_end" are this project's own
+# containers (each Compose project has its own network, so no mix-up with another app's).
+# Plain HTTP on purpose: HTTPS is done by Cloudflare, and only the tunnel reaches this port.
+{
+	admin off
+}
+
+:80 {
+	request_body {
+		max_size 25MB
+	}
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy front_end:5173
+	}
+}

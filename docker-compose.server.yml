@@ -1,18 +1,44 @@
-# Production stack for the remote server (/opt/documind).
+# Production stack for the server (/opt/greensense), on a machine shared with other apps, among them
+# documind-rapports (/opt/documind), and reached through a Cloudflare tunnel (https://greensense.mimsc.top).
 # Standalone: run it on its own so docker-compose.override.yml (dev mounts) is NOT merged in:
+#   docker compose -f docker-compose.server.yml down
 #   docker compose -f docker-compose.server.yml up -d --build
 #
-# Keep running it from /opt/documind so the project name stays "documind" and the
-# existing volumes (documind_postgres_data, documind_redis_data, ...) are reused.
+# - Project name "greensense" (below, and COMPOSE_PROJECT_NAME in .env, which wins): its containers and
+#   volumes (greensense_postgres_data, ...) are its own. "documind" is documind-rapports' project on this
+#   machine: never use it here, or this stack would take over its containers and database.
+# - No fixed container names: Compose names them greensense-backend-1, ... so they can't clash with
+#   another app's "backend" or "redis". The scripts use `docker compose exec <service>`, unaffected.
+# - Ports: only on 127.0.0.1 (never the network), and none another app on the machine holds
+#   (documind-rapports has 4273, 8080, 5433, 9090, 3001; other apps 5173, 6379, 8001...). The web app,
+#   Redis and analysis-service publish nothing: the proxy and the backend reach them inside Docker.
+#     4274  proxy: the Cloudflare tunnel's route → http://127.0.0.1:4274 (type HTTP, not HTTPS)
+#     8081  backend (scripts, health checks: init-server.sh's default --base-url)
+#     5434  postgres (backups, psql over SSH)
+#     9091  prometheus, 3002 grafana (from your Mac: ssh -L 3002:localhost:3002 <server>)
+# - No Caddy on the host: run ./scripts/init-server.sh with --no-proxy.
+
+name: greensense
 
 services:
 
+  # the tunnel's single entry: /api/* to the backend, the rest to the web app (server-proxy/Caddyfile)
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - front_end
+    ports:
+      - "127.0.0.1:4274:80"
+    volumes:
+      - ./server-proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+
   backend:
-    image: documind-backend-prod
+    image: greensense-backend-prod
     build:
       context: ./backend
       dockerfile: Dockerfile.prod
-    container_name: backend
     restart: unless-stopped
     depends_on:
       - postgres
@@ -20,25 +46,22 @@ services:
     env_file:
       - .env
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8081:8080"
 
   front_end:
     build:
       context: ./my-react-app
       dockerfile: Dockerfile
       # no target: uses the final stage (`serve -s dist`), not the Vite dev server
-    container_name: front_end
     restart: unless-stopped
     depends_on:
       - backend
     env_file:
       - .env
-    ports:
-      - "5173:5173"
+    # no published port: the proxy reaches it at front_end:5173 (5173 is taken on the machine)
 
   analysis-service:
     build: ./analysis-service
-    container_name: analysis-service
     restart: unless-stopped
     env_file:
       - .env
@@ -61,38 +84,35 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     # localhost only: reachable via SSH tunnel, not from the internet
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
   redis:
     image: redis:7-alpine
-    container_name: redis
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
+    # no published port: the backend reaches it at redis:6379 (6379 is taken on the machine)
     volumes:
       - redis_data:/data
 
   prometheus:
     image: prom/prometheus:latest
-    container_name: prometheus
     restart: unless-stopped
     ports:
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:9091:9090"
     volumes:
       - ./backend/prometheus.yml:/etc/prometheus/prometheus.yml
 
   grafana:
     image: grafana/grafana:latest
-    container_name: grafana
     restart: unless-stopped
     depends_on:
       - prometheus
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+    # localhost only: ssh -L 3002:localhost:3002 <server>
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3002:3000"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning

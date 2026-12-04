@@ -36,7 +36,7 @@
 # Options:
 #   --no-start        the stack is already running: don't build and start it
 #   --no-proxy        don't touch Caddy or the firewall (steps 10 and 11)
-#   --base-url URL    where the backend answers (default http://localhost:8080)
+#   --base-url URL    where the backend answers (default http://localhost:8081, docker-compose.server.yml)
 
 set -euo pipefail
 umask 077   # the temp files hold the passwords and the token
@@ -54,7 +54,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 COMPOSE="docker compose -f docker-compose.server.yml"
-BASE_URL="http://localhost:8080"
+BASE_URL="http://localhost:8081"
 START=1
 PROXY=1
 FAILED=0
@@ -138,7 +138,8 @@ set_env() {
   fi
 }
 
-# setup_proxy HOST: Caddy on 80/443 for HOST, /api/* -> backend :8080, the rest -> frontend :5173
+# setup_proxy HOST: Caddy on 80/443 for HOST, everything -> the stack's own proxy on 127.0.0.1:4274
+# (it splits /api/* and the rest). Not used behind the Cloudflare tunnel: run with --no-proxy there
 setup_proxy() {
   local host=$1 caddyfile=/etc/caddy/Caddyfile other code
 
@@ -181,12 +182,7 @@ $host {
 	request_body {
 		max_size 25MB
 	}
-	handle /api/* {
-		reverse_proxy localhost:8080
-	}
-	handle {
-		reverse_proxy localhost:5173
-	}
+	reverse_proxy 127.0.0.1:4274
 }
 EOF
   if $SUDO cmp -s "$TMP/Caddyfile" "$caddyfile"; then
@@ -272,8 +268,9 @@ else
   ok ".env created from .env.server.example"
 fi
 chmod 600 .env
-# compose takes the project name from here, so the volumes are documind_* wherever the repo is
-[ -n "$(env_value COMPOSE_PROJECT_NAME)" ] || set_env COMPOSE_PROJECT_NAME documind
+# compose takes the project name from here, so the volumes are greensense_* wherever the repo is
+# ("documind" is documind-rapports' project on the same machine: never reuse it here)
+[ -n "$(env_value COMPOSE_PROJECT_NAME)" ] || set_env COMPOSE_PROJECT_NAME greensense
 
 # blank secrets: generated. They are only read by the containers, nobody types them.
 random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -591,7 +588,7 @@ else
   else
     skip "ufw left off"
   fi
-  echo "   note  Docker publishes 8080, 5173 and 3001 itself, around ufw: they stay reachable on the server's IP"
+  echo "   note  Docker publishes this stack's ports on 127.0.0.1 only (4274, 8081, 5434, 9091, 3002)"
 fi
 
 if [ "$FAILED" -gt 0 ]; then
